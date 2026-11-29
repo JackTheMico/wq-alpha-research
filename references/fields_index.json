@@ -44,6 +44,15 @@
       "path": "fields_glb_top3000_delay1.json",
       "field_count": 10858,
       "updated_at": "2026-11-15T07:42:10+00:00"
+    },
+    {
+      "key": "glb_minvol10m_delay1",
+      "region": "glb",
+      "universe": "minvol10m",
+      "delay": 1,
+      "path": "fields_glb_minvol10m_delay1.json",
+      "field_count": 10000,
+      "updated_at": "2026-11-23T14:24:55+00:00"
     }
   ]
 }

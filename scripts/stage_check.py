@@ -110,7 +110,15 @@ GROUP_KEYS = {
 }
 
 # VECTOR 类字段前缀（需要先 vec_* 聚合）
+# 注意：anl* 不能整前缀一刀切。EUR 快照实测 anl* 中 MATRIX 3685 / VECTOR 1023，
+# 且 VECTOR 几乎全是 *_past_det_* 明细字段（analyst ID / 时间戳 / 标志位）。
+# analyst10/15 的修正类信号字段（pred_surps / innovation_score / revise_*）全是 MATRIX，
+# 用 ts_mean / ts_delta 直接包裹完全合法（2026-11-23 三批 20 条仿真已验证）。
 VECTOR_PREFIXES = ("nws", "oth", "rsk", "brk", "anl", "mdl", "scl", "soc", "sen")
+
+# 这些前缀里，只有带明细标记的子串才是 VECTOR；其余当作 MATRIX
+MIXED_TYPE_PREFIXES = ("anl", "mdl")
+VECTOR_DETAIL_MARKERS = ("_past_det_", "_det_", "_attendance", "_count_event")
 
 FUNC_RE = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(")
 
@@ -283,7 +291,11 @@ def check_vector_aggregation(expr: str) -> list[str]:
                 low = name.lower()
                 if name in vec_ok or name in GROUP_KEYS:
                     continue
-                if any(low.startswith(p) and "_" in low for p in VECTOR_PREFIXES):
+                hits_prefix = any(low.startswith(p) and "_" in low for p in VECTOR_PREFIXES)
+                if hits_prefix and any(low.startswith(p) for p in MIXED_TYPE_PREFIXES):
+                    # anl* / mdl* 混合类型：仅明细字段（VECTOR）才报警，信号字段放行
+                    hits_prefix = any(m in low for m in VECTOR_DETAIL_MARKERS)
+                if hits_prefix:
                     msg = (
                         f"字段 {name} 疑似 VECTOR 类，被 {op} 直接包裹而未先 vec_* 聚合。"
                         f"VECTOR 字段须先聚合为标量，否则报 'does not support event inputs'。"

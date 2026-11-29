@@ -261,7 +261,9 @@ USA / TOP3000 / delay 1 / SUBINDUSTRY / truncation 0.08 / FULL）。变体 id `W
 过 Fitness 1.0 线，直接放弃或换信号。该 alpha 的 margin 在最优 decay 下也只到 5.45bp，
 属于「信号真实但太薄」，不是参数没调好。
 
-#### 5.1.5 PP 的真正开关是「活跃 theme 的作用域」——本账户为 GLB/D1
+#### 5.1.5 PP 的真正开关是「活跃 theme 的作用域」——以 `preflight.py --themes` 当前输出为准（2026-11-23 实测为 ASI/D1）
+
+> **时效提示**：下文出现的 `GLB/D1 Power Pool Nov'26` 是 2026-10/11 快照。2026-11-23 实测活跃 PP 主题已换成 `ASI/D1 Power Pool Dec'26`（id `lyvROvy`，×1.0），全账户 1100 条 alpha 中 **0 条 PASS**（GLB/USA/EUR/ASI 全为 PENDING 或 WARNING，含历史已打 `POWER_POOL` tag 的样本）。⇒ 不要复用旧 region 假设；主题未 PASS 时，tag+description 也不会把 `LOW_SHARPE` 切到 1.0。
 
 **一、`MATCHES_THEMES` 是判读 theme 状态的唯一窗口**（API 无 themes 接口：`/themes`、
 `/themes/{id}`、`/competitions/{id}` 全 404，`/competitions` 只返回 7 个已结束赛事）。

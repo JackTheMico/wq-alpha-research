@@ -1,9 +1,9 @@
-<!-- 路由器：本文件只保留决策所需的常驻规则。细节在 references/，按需读一个文件即可。 -->
-
 ---
 name: wq-alpha-research
 description: "Use for WorldQuant BRAIN alpha research: confirming the user's active themes and multipliers before mining, designing WQ Alpha expressions, selecting fields/operators, diagnosing simulation and IS check failures, tuning Sharpe/Fitness/Turnover, submitting alphas, and building low-correlation alpha portfolios. Covers the BRAIN HTTP API (auth, multi-simulation, rate limits, recordsets), consultant-tier submission thresholds, theme/multiplier priority, ATOM alpha mining, and the self-evolution loop. Also use for 中文 requests about WorldQuant、BRAIN、WQ Alpha、主题、themes、倍率、multiplier、ATOM alpha、顾问权限、因子表达式、回测、提交、换手、Fitness、Sharpe。"
 ---
+
+<!-- 路由器：本文件只保留决策所需的常驻规则。细节在 references/，按需读一个文件即可。 -->
 
 # WQ Alpha 研究 Skill
 
@@ -70,10 +70,12 @@ python scripts/recommend_fields.py --region <region> --universe <universe>
 
 **每日提交配额（默认 1 条/天）**：
 
-1. 每个自然日（`Asia/Shanghai`）**最多提交 1 条 alpha**。
+1. 每个 BRAIN 自然日（API 返回的 `dateSubmitted` 字段为 **EST / UTC-5**，`-05:00` 后缀）**最多提交 1 条 alpha**。
+   - **BRAIN 日界 = EST 00:00 = 北京时间 13:00 重置**。北京时间 00:00–12:59 提交的 alpha，BRAIN 都算前一天。
+   - **计数必须直接解析 `dateSubmitted` 的日期字符串**（即 EST 日期部分），禁止用本地时区 / `Asia/Shanghai` 做换算。
 2. **例外**：当**可提交候选池达到两位数（≥ 10 条）**时，解除 1 条/天限制。
    「可提交」口径 = 同时满足 `brain.gate_report(a, strict=True)` 为 True、`IS_LADDER_SHARPE` / `LOW_2Y_SHARPE` PASS、且与已 ACTIVE alpha 的日收益相关 < 0.7 的 `UNSUBMITTED` alpha。
-3. **计数口径**：提交前先按 `dateSubmitted` 落在当天统计"今日已提交条数"，满额即停，不得跨日预支。
+3. **计数口径**：提交前先按 `dateSubmitted` 的 EST 日期部分统计"今日已提交条数"，满额即停，不得跨日预支。
 4. **交互要求**：每次提交前把候选清单（alpha_id / S / F / TO / 自相关）与"今日剩余额度"报给用户确认，提交后回报判定结果。
 
 违反此条 = 越权操作，必须先回滚认知（说明已提交了什么）再继续。
@@ -282,7 +284,7 @@ resp = session.post("https://api.worldquantbrain.com/simulations", json=payload)
   - 5.1.2 Power Pool Alphas（低 Sharpe 通道，Sharpe ≥ 1.0 即可）
   - 5.1.3 PP 候选的构造准则：(A − B) / mean(A, B) 结构
   - 5.1.4 PP 提交机制实测：`POWER_POOL` tag 怎么打、缺什么会退回常规通道
-  - 5.1.5 PP 的真正开关是「活跃 theme 的作用域」——本账户为 GLB/D1
+  - 5.1.5 PP 的真正开关是「活跃 theme 的作用域」——以 `preflight.py --themes` 当前输出为准（2026-11-23 实测为 ASI/D1）
   - 5.2 IS 检查清单（真实 check 名称，2026-09 顾问面板实测）
   - 5.2.1 IS Sharpe Ladder（D1）
   - 5.3 失败统计
@@ -708,8 +710,12 @@ python scripts/preflight.py RREmY1Qe --json --skip-crowding
 > ASI/MINVOL10M「`cashflow_op/cap` 40% + analyst4 EPS 修正 25% + 252 日反转 35%」（decay 4 / SECTOR）
 > **0.7244**（最低实测；同骨架去掉分析师腿为 0.876）、
 > GLB/TOP3000「FCF/EV 60% + 252 日反转 40%」（COUNTRY/d4）**0.7903**、
-> GLB/MINVOL10M「FCF/EV 40% + 252 日反转 60%」**0.829**（反转权重越高 prod 越高）。
-> 这几族在全局池已饱和，别再投裸版本；要用就先按 §8.4 混进 ≥35% 的正交族重量。
+> GLB/MINVOL10M「FCF/EV 40% + 252 日反转 60%」**0.829**（反转权重越高 prod 越高）、
+> EUR/TOPCS1600「`0.55*rank(ts_delta(anl39_xlcxspemtt,150))+0.45*rank(ts_delta(anl39_qtanbvps,126))`」
+> （SUBINDUSTRY/d0，2026-11-29）**0.7431（FAIL）**。加 25% `rank(anl4_sadaf_fcf_mean)` 变成
+> `0.4125E+0.3375B+0.25F` 后（同设置）**0.7354（PASS ACTIVE）**——差 0.008 即跨过判定线。
+> 注意：判定书展示的 limit 恒为 0.7 但**不是字面硬阈值**，实测真实门槛在 0.735–0.743（≈0.74），
+> 别把目标设成 <0.7；这几族裸版本已饱和，要用就按 §8.4 混正交族。
 
 ### 9.2 Checklist
 
@@ -770,7 +776,7 @@ python scripts/preflight.py RREmY1Qe --json --skip-crowding
 26. **降权重会同步打死 `IS_LADDER_SHARPE`，且是断崖式的**：65% 时 2.07/2.02 PASS，60% 时 1.56/1.58 FAIL，而 Sharpe 只从 1.78 掉到 1.76。⇒ prod corr 与 ladder 的可行交集很窄，别指望一路压权重压到过线（§8.4.4）。
 27. **可提交性由「长周期检查」决定，不是 Sharpe**：IND 惊喜族 `group_rank` 后 S=1.69（已过 1.58）却同时挂 `LOW_2Y` 0.80 和 `LOW_ROBUST` 0.73；8 组权重 × decay × 中性化扫完后 ladder 最高只有 1.32。**单腿 S 过线 ≠ 能交，先看 2Y / Robust / Ladder 的最小值**（§15.3）。
 28. **VECTOR / event 字段必须先 `vec_avg` 聚合**：7 种包装实测，`rank` / `ts_backfill` / `ts_mean` / `ts_rank` / `ts_count_nans` / `days_from_last_change` 全被拒，只有 `vec_avg` / `vec_sum` / `vec_count` 可用（§16.5）。
-29. **加负号不翻方向**：同一字段 `rank(x)`、`rank(-x)`、`-rank(x)` 可能同号同幅（EUR `anl14`：−0.50 / −0.19 / −0.19），而 `-rank(backfill(close))` 正常给 +0.80。根因是 `rank` 对 NaN 的填充不对称。**反向暴露必须实测，不能推导**（§16.3）。
+29. **加负号不翻方向**：同一字段 `rank(x)`、`rank(-x)`、`-rank(x)` 可能同号同幅（EUR `anl14`：−0.50 / −0.19 / −0.19），而 `-rank(backfill(close))` 正常给 +0.80。根因是 `rank` 对 NaN 的填充不对称。**反向暴露必须实测，不能推导**（§16.3）。**边界（2026-11-25，原则 69）**：该反例限于低覆盖 / 含 NaN 的字段；高覆盖（cov 0.89+）字段上 `rank(-x)` 与 `-rank(x)` 都能正常翻转（`mdl77_qvm_eur_composite` 两种写法 S 都由 −2.35 → +2.35），不必因本条放弃取负。
 30. **PCA / 聚类分组字段不能当 group 用**：IND `pv30` 41 个字段全是 PCA/聚类成员标签，`group_rank` 报 `expected Unit[Group:1], found Unit[]`，`densify` 也无效；`bucket` 强转后 ladder 从 1.07 掉到 0.63。字段列表里出现 ≠ 该区域可用（§15.6）。
 31. **基本面「绝对水平」族的瓶颈是信息量，不是量纲**：AMR fundamental28 13 条单腿最高 0.51，EUR analyst9 7 条最高 0.49；把金额除以 `cap` 只从 0.49 抬到 0.52。别指望归一化能救弱信号（§16.6）。
 32. **正交腿的 `ts_rank` 窗口越长，prod corr 越低、Sharpe 反而略升**：60/126/252 → 0.7232/0.7184/0.7155（S 1.82/1.73/1.80）。慢变量更能与高频价格结构脱钩——这是免费的一刀。
@@ -788,12 +794,35 @@ python scripts/preflight.py RREmY1Qe --json --skip-crowding
 44. **ATOM 双平滑骨架有换手死锁，换手 <8% 就是骨架死了**：`vector_neut(ts_mean(F,20), ts_mean(F,250))` 的 TO 恒在 2–5%，换字段、做归一化都不动（2026-11-15 六条对照实测：归一化前后 TO 全在 3%–5%，Sharpe 的跳动只是改单位后的随机重排）。**换成 `rank(ts_delta(F,63))` 才能解开**（同字段 TO 3.9%→13.8%、S 0.56→0.63、F 0.39→0.48，三项同时改善）。判据顺序：**先判 TO，再看 S**；TO 抬起来但 S 归零（`ts_zscore`/`ts_rank` 版）是"指针在抖没有信息"，不算改善（§8.5.3）。
 45. **换公式管换手，换字段管分数**：同一 `ts_delta63` 骨架下 8 个加工字段的 S 差 2.2 倍（GLB model109 族 1.31 / 1.09 / 0.87 / 0.78 / 0.61 / 0.59），而 TO 全落在 7%–18%。⇒ 卡在低换手时改骨架，卡在低分数时换字段，两件事不要混着试。
 46. **平台 `SELF_CORRELATION` ≈ 本地日收益相关 + 0.086，不是 +0.015**：`mLearjak6` 本地 0.658 → 平台 **0.7408**（拒）；`npaZdvR3` 本地 0.586 → **0.6754**（过）。旧标定低估 5.5 倍，按它选点必然被拒。**选点规则：本地 max corr ≤ 0.61**。主题内的优先级是「**相关 > 指标**」——指标更好的那条常常过不了相关（§8.5.4）。
-47. **子区检查只存在于 GLB；两个区域的病根不同，方案不能互借**：EUR 判定书只有 7 条检查（无 AMER/EMEA/APAC），病根是 **2Y/ladder**，而 ladder 只有 `analyst15` 族能提供（`cashflow_op/assets` 的 2Y 天花板实测 0.92–1.04）；GLB 多三道子区闸门，病根是 **分区偏科**（基本面族 AMER 天花板 ≈0.68，改公式无效，唯一手段是混入价格反转腿，但会撞换手与 prod corr）。⇒ 在 GLB 讨论"美洲过不过 1"对 EUR 无意义。
+47. **子区检查只存在于 GLB；两个区域的病根不同，方案不能互借**：EUR 判定书只有 7 条检查（无 AMER/EMEA/APAC），病根是 **2Y/ladder**；`cashflow_op/assets` 的 2Y 天花板实测 0.92–1.04，低拥挤筛选下只有 `analyst15` 能供 ladder——但放开全部字段后 `analyst39_atanbvps` 在 MARKET/SECTOR 下 2Y **2.02**（§27），是第二个能供 ladder 的族（只是 S 天花板 0.78）。GLB 多三道子区闸门，病根是 **分区偏科**（基本面族 AMER 天花板 ≈0.68，改公式无效，唯一手段是混入价格反转腿，但会撞换手与 prod corr）。⇒ 在 GLB 讨论"美洲过不过 1"对 EUR 无意义。
 48. **模板不可跨区域迁移，要先在目标区域做骨架对照扫描**：`ts_delta` 在 GLB 提换手提 Sharpe，但在 EUR 把 `anl15` 从 S 1.35 打到 0.50（2Y 反而 1.79–1.83 仍在）——因为 a15 的信号是**水平量**，取增量等于丢掉水平信息。而 EUR 的 decay 200 会把快模板的换手全部吃掉（TO 只从 2.35%→2.91%），因为 EUR 的 `HIGH_TURNOVER` 0.7 根本不紧。⇒ **先跑 5–7 个骨架 × QUICK 的对照扫描（同字段同参数），再扩字段**，别把 A 区的结论搬到 B 区。
 49. **阶是「加工方式」，不是经济逻辑**（2026-11-17 论坛归纳，§13）：零阶预处理 → 一阶 `ts_*` 提信号 → 二阶 `group_*` 去暴露 → 三阶 `trade_when` 门控，四类是**算子族边界**而非金融理论。一条没有经济含义的表达式跑完三阶，只会得到一条过拟合且好看的表达式。⇒ 先选故事，再定层次。
 50. **三阶是精炼器不是生成器，默认不开**：论坛实测有作者逐层拆掉三阶结构后 Sharp 0.67→0.85；另一作者流程「默认只跑到二阶，三阶手动触发」。启用三阶的唯一正当理由是「信号已成立，但 turnover / regime 有问题需要修剪」，且**必须保留二阶结果作对照**才能判断这层有没有用（§13.4）。
 51. **跨阶污染能在仿真前拦掉，且必须拦**：二阶/一阶算子包裹 `trade_when` = 三阶结果被重套，表达式越滚越长而指标不动。`python scripts/stage_check.py "<expr>"` 已做成闸门并接进 `simulate_batch.py`（**登录前**运行，零额度）。同时检查算子复杂度预算（默认 8.0）与同算子重复（默认 ≤2 次）——后者拦 `zscore(zscore(x))` 这类无意义嵌套。
 52. **`group_neutralize` 不总是对，判据是「你要相对同行的溢价，还是全市场的稀缺度」**：对行业性极强的字段（借贷紧张度、做空拥挤、监管敏感行业），neutralize 会把这个行业「本来就该贵」的截面信息一起抹平。§10-6「SUBINDUSTRY 通过率最高」是统计口径的通过率，不是无条件规则。⇒ 这类族先跑 `group_rank` 与 `rank` 的对照再决定（§13.3）。
+53. **二阶套二阶 = VF 断崖**（论坛 VF 0.5→0.13 反例）：为过相关性检测而叠 `group_rank(group_rank(...))` 会产生严重过拟合的表达式，VF 直接从 0.5 掉到 0.13，之后交再多也救不回来。**鼠鼠 VF 0.1→0.98 的核心操作就是停止二阶套二阶，只跑一阶**（2026-11 论坛热帖）。
+54. **一阶 3 算子以内是稳定性最优**：VF 0.1→0.98 作者经验——把表达式算子限制在 3 个左右且只用到二阶，VF 和 combined 持续提升到 3.13。**算子越多 ≠ 信号越强**，论坛实测堆 5–6 个一阶算子会让 robust 和 prod corr 双双变难看。
+55. **真正要盯的是近两年 PnL 走势，不是 IS Sharpe/Fitness 绝对值**：高 VF 作者（VF 0.98）的经验——IS Sharpe 低于 1.5、fitness 低于 1 但近两年 PnL 稳定上升且无大幅回撤的 alpha 也值得提交。**IS 指标只是"允许交"，不是"值得交"**。OS 才是真考。
+56. **混信号不是原罪，是强逻辑的来源**（论坛 2026-11-20）：两个不同 dataset 字段用二元操作符组合（`divide`, `subtract`, `vector_neut`）才是真正的混信号——1+1>2 的来源。坏混信号是"给好 alpha 加无关噪音刷塔"，已被平台算法识别限制。强混信号举例：Fundamental + Sentiment（基本面+情绪）、News + PV（新闻+量价）、Earning + Analyst（盈利+预测偏差）。
+57. **因子质量提升 ≈ 主题倍率提升**（VF 0.5→0.91 血泪史）：作者某天没有一阶因子可交，payment 立即陷入低谷；拿到新主题时 payment 再次拉高，但**一阶因子的质量提升有时会接近主题倍率的提升**。⇒ 质量是长期复利，数量是短期救济，别为了主题倍率放弃质量。
+58. **"低 alphaCount + ≥500 天"只保证能提交，不保证有预测力**（2026-11-23 EUR analyst10 20 条实测）：零 alphaCount 全灭后换 `1≤alphaCount≤10 且 ≥500 天` 的 analyst10（866 候选、cov≈1.00、875 天），最好 S 1.16 / F 0.49 / 2Y 0.22，全部未过线；S 最高的（1.08）2Y −0.33，2Y 最高的（1.23）S 只有 0.62。⇒ 冷门是**准入条件**不是 alpha 来源；EUR 的 2Y/ladder 只有 analyst15 能供，而 analyst15 冷门 cov=0.5 且核心已被 ACTIVE 占用，形成死结。见 ledger §22–23。
+59. **`stage_check.py` 的 `anl*` VECTOR 前缀规则已修正**（2026-11-23）：原规则对 `anl*` 整前缀报警，但快照实测 anl* 中 MATRIX 3685 / VECTOR 1023，VECTOR 全是 `*_past_det_*` 明细字段（analyst ID / 时间戳 / 标志位）；analyst10/15 的 `pred_surps`/`innovation_score`/`revise_*` 全是 MATRIX，可直接 `ts_mean`/`ts_delta`。现仅 `_past_det_`/`_det_` 等明细标记才报警。若看到旧报告里 analyst10 字段的 VECTOR 警告，那是误报。
+60. **EUR ×2.0 里「ladder 过线」与「低相关」没有交集**（2026-11-24，41 QUICK）：未占用的 `anl15_ebt_gr_18_m_mean`（2Y 1.53）/ `anl15_cps_gr_18_m_mean`（2Y 1.39）相关优于已占用的 bps 载体，但混入 cfo 后 ladder 2.04–2.23 的同时本地 max corr 升到 0.72–0.73（平台 ≈0.81）；把 cfo 降到 0.15–0.25 并换低相关上修腿后 corr 降到 0.586–0.594，ladder 却掉到 1.15–1.51；industry 分组同样杀 ladder。⇒ 三条 ACTIVE 已占满该骨架，停止调权重/分组，不要再看 analyst15+cfo/sal 的权重微调（§25）。
+61. **论坛模板跨区三次全败，价值在方法论不在公式**（2026-11-24，中英文论坛 436 帖检索 + 28 QUICK）：① 分析师「水平×交叉 4 周差分」在 DEU/TOP500 有效（2Y 0.89→1.77），照搬到 EUR/TOPCS1600（analyst7 的 `现值−_4wks_ago`）best S 仅 0.81、2Y 多负；② 「双尺度残差复合体」（GLB EMEA S2.64）用原始 analyst15 载体照搬，best S 0.27、TO 1–2% 死锁——它依赖行业回归残差 Res 与交叉分组，不是通用公式；③ `ts_min_diff` 慢速骨架在 EUR 平台**算子不可用**（`ts_min_diff`/`ts_min` 均报 unknown）。⇒ 论坛具体表达式必须先在本区做骨架对照，不能直接套；真正可迁移的是预注册杀死线、2Y 分年诊断、「双尺度分组交叉」的思路。见 ledger §26。
+62. **`ts_min` / `ts_min_diff` 在 EUR/D1 平台不可用**（2026-11-24 实测，16 条全 ERROR）：论坛慢速价值骨架 `ts_min_diff(winsorize(ts_backfill(F,120),4),5)` 及等价展开 `F−ts_min(F,N)` 都报 `inaccessible or unknown operator`。与原则 23（算子跨区不可用）同类，列入 EUR 算子黑名单。另 EUR 的 fundamental23 字段用裸名（`equity`/`cashflow_invst`），无 `fnd23_` 前缀。
+63. **EUR/TOPCS1600"数据族穷尽"只在低拥挤筛选下成立；放开全部字段后相关瓶颈解除**（2026-11-24，约 50 QUICK）：取消 cov≥0.7/低 alphaCount 三道筛选后，成熟 MATRIX 从几十个扩到 **4,794 个 / 15 dataset**。新族与 ACTIVE 的日收益相关 **max ≤0.29、多数 <0.15**（对比 analyst15+cfo 骨架的 0.72–0.73）——⇒ "EUR 数据族穷尽"是筛选造成的假象，放开后**相关性不再是瓶颈**。但 4 批实测后 S 与 2Y 仍不同条：`analyst39_atanbvps`（2Y 2.02、S 0.64–0.78、TO<1% 年度慢变量）与 `a4_epsspread`（S 1.16、2Y 0.90、TO 14%）频率错配无法混；新族 ESG/违约概率/修正动能全灭。⇒ 真正缺的是**中频（TO 5–15%）且 S>1.2、2Y>1.6 的主腿**，不是相关性。见 ledger §27。
+64. **年度更新慢变量（TO<1%）的 S 有结构天花板，且 group_rank / 一阶变换都会破坏它**（2026-11-24）：`rank(anl39_atanbvps)` 的 2Y 2.02 / SubU 0.85，但 S 锁在 0.64–0.78；`group_rank(...,industry)` 把 S 0.78→0.31、2Y 1.80→−0.01（价值信号是全市场稀缺度，行业内化抹平信息，原则 52 再证）；`ts_rank`/`ts_zscore`/`ts_delta` 把 2Y 2.02→0.63–1.0；混中频腿（TO 14%）把 TO 压到 2–3%、S 掉到 0.2–0.76。⇒ 这类字段只能当"2Y 稳定器"低权重配，不能独立交付，也不要试图提 S。
+65. **`fields_{region}_{universe}_delay1.json` 快照有 10,000 条硬截断，"本区没字段了"通常是假象**（2026-11-24 EUR 实测 173 dataset / 快照只覆盖 97）：`GET /data-sets?instrumentType=EQUITY&region=EUR&universe=TOPCS1600&delay=1` 列全量，再按 `dataset.id` 用 `fields_of_dataset()` 补拉（34 个新 dataset / 12,456 字段）。但补拉后先卡 `dateCreated ≥ 500 天`——`analyst_revision_horizons`、`analyst_consensus`、`earningscall_sentiment`、多数 news 族**全部字段 onboard 不足 500 天，当前不可提交**；真正可用的新增集中在 `fundamental28`/`pv87`/`fundamental6`/`model26`/`risk62`/`sentiment21`/`model77`/`model39`（§28）。
+66. **EUR 首个合格中频主腿是 `rank(mdl39_d1_val_mo_region_rank)`（model39 Val-Mo），S 2.81 / F 2.83 / TO 11.31% / 2Y 1.90 / corr 0.21 / ×3.3 主题，但被 SubU 1.14/1.49 与 CONCENTRATED_WEIGHT FAIL 双闸门拦下**（2026-11-24，15 变体）：`LOW_SUB_UNIVERSE_SHARPE` 的 limit ≈ **0.53×S**，高 Sharpe 反而抬高门槛，过线需 `SubU/S ≥ 0.53` 而该族恒在 0.40–0.42；`truncation` 0.08→0.04 指标完全不变（平台钳位），`scale()` 连续化无法修 CW，`group_rank` 把 2Y 打到 0.68（价值族行业内化第三次证伪，原则 52）。混 `mdl30` surprise 到 0.4/0.6 时 SubU 比例升到 0.944 仍 FAIL，且主腿权重已降到 30%——**Val-Mo 骨架单独不可交付，只能在放弃主腿地位的前提下混腿**（§28）。
+
+
+67. **`CONCENTRATED_WEIGHT`（CW）在整数排名字段上的根因是并列权重，不是"平台结构性判定"**（2026-11-24）：EUR `mdl39_d1_val_mo_*` 是 1–100 整数排名，1600 股中每档约 16 股并列 → 单腿与混腿 CW 恒 FAIL；同 dataset 的浮点版 `region_value_momentum_rank_float` 单腿 `rank()` **CW PASS**，指标几乎相同。带裸连续字段的变体首次让 CW 暴露数值 **0.484 vs 0.1**（远超阈值）⇒ CW 是**实际单股权重过高**，可数值定位。修复手段必须是"让输入值连续"或"truncation 真正生效"，`rank(V + ε*B)` 只要 V 是整数且占主导就无效（ε 加到 1.0 仍 FAIL）。注意平台对 truncation 0.08→0.04 钳位不改指标，所以不能靠它修 CW。见 ledger §29。
+
+68. **"混腿修闸门"会撞 `LOW_DURATION` 死锁：能修 CW 的连续字段常是新字段（<500 天），年龄够的字段多是整数排名**（2026-11-24 EUR）：`mdl39` 中频主腿被 SubU + CW 双闸门拦下；混 `anl39_atanbvps`（SubU/S>1.0、2Y 2.02）在 0.5/0.5 时 SubU 1.42/1.35 PASS、Ladder 2.24、S 2.54 / F 2.43、本地 corr 0.243、主题 ×2.0+×1.3+×1.3 全过；换浮点版 `region_value_momentum_rank_float` 后 CW 也 PASS，FULL `leao1Rv7` 七项全绿——但该字段仅 **419 天**，`LOW_DURATION` 提交必拒。而所有 ≥500 天的 val_mo 字段（`mdl39_d1_*` 1668 天）都是整数排名、CW 无解。⇒ **混腿前先查 `crowding_prior()['min_age_days']`，把 <500 天的"全绿候选"直接排除，别浪费 FULL 额度**；给出「等字段满 500 天」或「找同龄连续字段」两条明确路线。见 ledger §29。
+
+
+69. **"能修 CW 的字段太新、年龄够的字段修不了 CW"是选池问题，不是死锁：正确解法是换到「连续值且 ≥500 天」的整族**（2026-11-25 EUR）：`model39` 的 float 版 419 天（CW PASS 但 LOW_DURATION 拒）、`mdl39_d1_*` 1668 天（整数并列 CW FAIL）看似无解；但扫全字段后 `model77` QVM 族给出 `mdl77_qvm_eur_composite`——**连续值 + 1516 天 + ac 8 + cov 0.891**。上一轮判它"在 EUR 反向"（S −2.35）是没试取负：`rank(-x)` 与 `-rank(x)` 都得到 S 2.35 / 2Y 1.63 / CW PASS。混 `anl39_atanbvps` 0.5/0.5 后 FULL `xAlqRmAN` S 2.15 / F 2.00 / TO 7.3% / SubU 1.21/1.14 / Ladder 2.13 / corr 0.312 / 主题 ×2.0+×1.3 / 年龄 1516+1243 天，**preflight GO**。⇒ 遇到 §29 的死锁先做一次「连续型价值动量字段」全池筛选（本轮 298 候选），别急着等字段满 500 天。另注意：正 S 为负的价值族（Value Analyst / Valuation Rank / Earnings Valuation / rvm_pe_wt 等）在 EUR 普遍反向，取负是标配动作。见 ledger §30。
+
 
 ---
 
@@ -913,13 +942,18 @@ python scripts/redflag.py --region IND --open # 该区还有哪些族没关闭
 | 阶 | 算子族 | 职责 | 不该做的事 |
 |---|---|---|---|
 | **零阶** | `ts_backfill` `winsorize` `vec_*` `rank` `zscore` 基础代数 | 把字段变成可加工对象（量纲、缺失、向量聚合） | 不做信号表达 |
-| **一阶** | `ts_rank` `ts_delta` `ts_mean` `ts_zscore` `ts_std_dev` … | **提出信号**（水平→动量/反转/偏离） | 不堆 5–6 个算子（论坛实测：robust 与 prod corr 双双变难看） |
-| **二阶** | `group_rank` `group_neutralize` `group_zscore` `group_scale` | **截面重组**（去暴露） | 不无脑 neutralize（见 13.3） |
+| **一阶** | `ts_rank` `ts_delta` `ts_mean` `ts_zscore` `ts_std_dev` … | **提出信号**（水平→动量/反转/偏离） | **不堆超过 3 个算子**（论坛 VF 0.98 鼠鼠经验：3 算子以内最佳；堆 5–6 个 robust 与 prod corr 双双变难看） |
+| **二阶** | `group_rank` `group_neutralize` `group_zscore` `group_scale` | **截面重组**（去暴露） | **不叠套**（`group_rank(group_rank(...))` = VF 断崖到 0.13）；不无脑 neutralize（见 13.3） |
 | **三阶** | `trade_when` | **门控**（何时持仓 / 何时空仓） | 不是"造"信号的手段；只能是最后一步 |
 | 四阶 | `hump` `vector_neut` `regression_neut` `ts_target_tvr` | 组合与风险调整 | 不要用在非顶级候选上 |
 
 **关键性质**：阶数边界 = `ts_*` → `group_*` → `trade_when` 三类算子族的边界，
 源头是社区 `machine_lib` 的三个 factory 函数。所以"阶"是**工程分层**，不是金融理论。
+
+**论坛 VF 提升铁律**（2026-11 热帖，VF 0.1→0.98 反哺）：
+> - 默认流程：**只跑到二阶，算子 ≤ 3 个**
+> - 二阶套二阶 / 二阶套一阶 = VF 断崖（0.5→0.13）
+> - 一阶算子信号干净稳定，VF 持续上升
 
 **最重的一句**（论坛原话）：
 > 「1、2、3 阶是『加工方式』；[某些数据集] 更缺的是『加工对象选对了没有』。」
@@ -944,6 +978,8 @@ python scripts/stage_check.py --file variants.json --quiet   # 批量
 |---|---|---|
 | **跨阶污染** | 二阶/一阶算子包裹 `trade_when` | 三阶必须是最后一步，外面再套 `group_*` 只是在给门控结果加噪声 |
 | **复杂度预算** | 算子加权总分 > 8.0（默认） | 权重 零阶 1.0 / 一阶 1.5 / 二阶 1.5 / 三阶 2.0 / 四阶 2.0，`ts_rank`/`ts_zscore`/`ts_ir` 等带估计的再加 0.5 |
+| **一阶算子数量** | 一阶 `ts_*` 算子 > 3（**推荐**） | 论坛 VF 0.98 鼠鼠经验：3 个以内稳定性最佳；堆 5–6 个 robust 与 prod corr 双双变难看。`--max-first-order 3` 可选 |
+| **二阶套二阶** | `group_rank`/`group_neutralize` 或 `group_zscore` 互相包裹（**推荐**） | VF 0.5→0.13 反例：叠套 = 严重过拟合。stage_check 已加 `--no-group-nest` 开关 |
 | **同算子重复** | 同一算子出现 > 2 次 | 拦 `zscore(zscore(x))` 这类无意义嵌套 |
 | **VECTOR 未聚合** | `ts_*` 直接包裹 `nws*`/`oth*`/`rsk*` 等向量字段 | 会报 `does not support event inputs`（§3 已记录，这里做成自动检测） |
 
@@ -1016,3 +1052,25 @@ $ python scripts/stage_check.py "group_rank(trade_when(volume>ts_mean(volume,20)
 | 「相关性调参无效，必须换族」 | §10-24/25/16、§8.4 | **完全一致**，论坛再次印证 |
 | 「decay 拉长会杀 edge」 | §10-19 | 一致 |
 | 「`group_neutralize` 可能抹掉信号」 | §8.5.3 有 `group_rank` 对反转族有效/对估值族有害 | **补充**：把「分组该不该做」上升为判据（13.3） |
+| **「二阶套二阶 = VF 断崖」**（2026-11-20 论坛 VF 0.5→0.13 反例） | 无 | **新增原则 53/54**：只跑到二阶，算子 ≤ 3 |
+| **「盯近两年 PnL 走势而非 IS 绝对值」**（VF 0.98 鼠鼠经验） | 无 | **新增原则 55**；IS 允许交 ≠ 值得交 |
+| **「混信号是强逻辑来源」**（基本面+情绪、新闻+PV） | §8.4 只谈"混腿降 prod corr" | **补充**：§8.4 扩展混信号为两个不同 dataset 二元操作符 |
+| **「一阶因子质量 ≈ 主题倍率提升」**（VF 0.5→0.91 血泪史） | 无 | **新增原则 57**：质量是长期复利，数量是短期救济 |
+
+
+70. **PROD_CORRELATION 是族级判定，低 alphaCount 不能当免死金牌：价值/估值/model 综合分族默认 prod ≈ 0.83**（2026-11-25 EUR 提交实测）：`xAlqRmAN`（`0.5*rank(-mdl77_qvm_eur_composite)+0.5*rank(anl39_atanbvps)`）全闸门 GO、主题 ×3.3、两字段 alphaCount **8 / 12**、本地日相关仅 **0.312**，提交 9 次 POST 即 403 `PROD_CORRELATION 0.8294/0.7`。⇒ 本地日相关是 SELF 的 proxy，**与 PROD 无关**；model 综合分/价值估值族在全局生产池已拥挤，与 USA FCF/EV（§8.4.7，prod 0.81–0.88）同源。选池时若信号族属价值估值类，提交前就应预期 prod ≈ 0.83，把「非价值正交腿 ≥35%」当作前置条件而不是可选项；否则 preflight GO 也会白耗一次提交窗口（虽不消耗额度）。见 ledger §31。
+
+
+71. **QUICK 的 CONCENTRATED_WEIGHT PASS 不能当真，三排序腿混腿必须 FULL 定稿才判 CW**（2026-11-25 EUR）：`0.5*rank(A)+0.5*rank(B)` 的 2 腿在 QUICK 与 FULL 都是 CW PASS；但加第三个排序腿（`2×rank + 1×ts_rank`）后，QUICK 仍 CW PASS，FULL 却全 FAIL——权重实际堆到少数股票，且常伴随 MATCHES_THEMES 掉成 WARNING（三腿混合可能破坏主题命中）。⇒ 混腿筛选时把「≤2 个排序腿」当硬约束，或用 FULL 直接判三腿；别在 QUICK 上看到全绿就推进。另：多腿混的 Fitness 天花板由 Returns 决定（`F=S×√(Ret/max(TO,0.125))`），低 Ret 族（7–9%）调 7 条权重/窗口全在 F 1.37–1.86，必须换更高 Ret 的腿而非调参。见 ledger §32。
+
+72. **冷门字段（αCount=1、age≥1800、非价值族）能结构性化解 PROD_CORRELATION，但在 EUR 撞上 CW+SubU 双死锁**（2026-11-25）：`model26_smahistory_*` 以 35–45% 混入 FCF 取负主腿，Fitness 从 1.71 升到 2.39–2.80、最拥挤字段 αCount 仅 5、主题 ×3.3、IS_LADDER 2.16–2.20 PASS——PROD 拥挤首次被换族（而非调权重）化解。但 FULL 下全部 `CONCENTRATED_WEIGHT=FAIL` + `LOW_SUB_UNIVERSE_SHARPE=FAIL`。**根因对照组**：G7（`rank(F)+rank(ts_delta(F,63))`，同一字段两种变换）CW PASS/SubU 1.42/1.21 PASS；混腿（`rank(F)+rank(冷门腿)`，跨字段双 rank）CW FAIL/SubU/S 恒 0.42–0.49。⇒ ①CW FAIL 来自跨字段双 rank 把权重堆到少数股票（scale()/group_rank/调权重均无效）；②EUR SubU 门槛=0.53×S，冷门腿单腿 SubU 仅 0.57–0.70 拖累组合。选正交腿时须先看**单腿 SubU/S**，≥0.6 才可能过 EUR 子区闸门；冷门≠高子区稳健。见 ledger §34。
+
+
+73. **加中等热度字段/常见模板救不了整数排名主腿的 CW，且会额外丢主题**（2026-11-25 EUR Jj86QWMO）：`mdl39_d1_val_mo_sector_rank`（1–100 整数排名）主腿的 CW FAIL 是并列权重问题，加 0.3–0.4 连续字段（eps/bvps/acfo/dvm）、降主腿权重到 0.5、套 ts_rank252/group_rank/ts_delta 模板共 11 条落库，**CW 11/11 全 FAIL、SubU/S ratio 0.31–0.49 全<0.53**，且 **EUR×2.0 主题全丢**（MATCHES_THEMES 掉成 ASI PP WARNING）。⇒ 整数主腿的 CW 死锁无法靠"加腿/调权/套模板"化解，只能换连续主腿（如 mdl77_qvm，原则69）。另：批量 MULTI_SIMULATION 卡 progress=0.15 时，单条 POST /simulations 可绕过落库，但平台队列仍可能卡 26 分钟。见 ledger §35。
+
+
+74. **压 PROD_CORRELATION 有第二条独立路径：价值族 level 腿改成 ts_delta 变化量（2026-11-28 EUR 首个 ACTIVE）**：此前原则 70 得出"价值族 prod 恒 0.83，必须混非价值正交族 ≥35%"；但 `9qGv1g82`=`0.7*rank(ts_delta(-mdl77_rvm_pfcfmtt,63))+0.3*rank(anl39_atanbvps)` 把 FCF 主腿从 level 改成 63 日增量，仅配 30% anl39（仍带估值语义），提交 **prod 0.712/0.7 PASS、self 0.2178、ACTIVE**（同族 G7 的 level+delta 混腿 prod 0.7986 FAIL，`xAlqRmAN` 纯 QVM level prod 0.8294 FAIL）。降幅 0.087 远超调权重/换同族字段的 0.03。机理：level 是全局价值族拥挤源，ts_delta 把"估值高低"变成"估值变化动量"，脱离静态价值族结构——与 §8.4.3「正交腿 ts_rank 窗口越长 prod 越低」同源（慢变量/变化量脱钩高频结构）。⇒ 今后价值族 prod 卡线时，先试 ts_delta/ts_rank 把 level 转变化量，再考虑换非价值族。另：**全量存货清点法**——零仿真成本分页拉全部 alpha，按 region/universe/mode/status + is.checks 直读筛全绿存货，能捞回"被针对性否决但从未提交"的候选；API 分页 JSON 与 is.checks 都时 dict 时 list，主题判定只看 settings.region/universe 不看顶层 themes。
+
+75. **本地日相关对 PROD_CORRELATION 无预测力，低 αCount 也不是护身符（2026-11-29 EUR analyst39）**：`N1KO59b7` 双 `ts_delta` 组合（EPS 上修 150 日 + 有形账面 126 日）本地对 6 条 ACTIVE 的 max 日相关仅 **0.330**，字段 αCount 29/69，按「+0.086」应约 0.42；提交 56 次 POST 后判定书 **`PROD_CORRELATION 0.7431 / 0.7` FAIL**，缺口 +0.41。⇒ 原则 74 的「level→delta 压 prod」只对 mdl77 FCF 那条路径成立，analyst39 双 delta 无效；盈利-估值语义只要还在，prod 就按全局池判定。另：同一骨架的 4 条 FULL 候选彼此日相关 0.923–0.998，**改交另一条不是有效下一步**，必须换真正正交族或重做结构。一条 403 仍不消耗当日额度，但会占掉当日唯一提交窗口。
+
+76. **PROD_CORRELATION 的 `limit=0.7` 不是字面硬阈值，真实门槛 ≈0.74（2026-11-29 EUR 双案例）**：同一 analyst39 骨架，`N1KO59b7` 双 delta prod **0.7431 FAIL**，混入 25% `anl4_sadaf_fcf_mean` 的 `QPWQV88X` prod **0.7354 PASS ACTIVE**，两者仅差 0.0077。⇒ 判定书 checks 里 `PROD_CORRELATION limit=0.7` 恒定显示值，不能当作"必须 <0.7"的目标；0.735 已在安全区，避免为压到 <0.7 做多轮无效优化。另：alpha 转 ACTIVE 后 `is.checks` 会**移除** PROD/SELF_CORRELATION 项，真实值只在顶层 `is.prodCorrelation` / `is.selfCorrelation` 读取，复核时别再从 checks 找。
