@@ -51,6 +51,8 @@
 | **EUR** | `cashflow_op/assets` | **BLOCKED** | 1.28 | **2Y 天花板 0.92–1.04**（独立复现§11.1 的 0.95），距 1.58 差 0.55，整族在 EUR 永久排除 | §18.4 |
 | **EUR** | `est_12m_sal` / `est_12m_ebt` 修正族 | **OPEN** | — | 与 `vRAa38Jb` 相关仅 0.43，是压相关的主要配重来源；已作为 0.35 权重进 `npaZdvR3` | §18.10 |
 | **EUR** | `enterprise_value` 作分母 | **CLOSED** | 0.12 | 覆盖率 0.737 是硬伤，SubU 直接 −0.20；EUR 无 model109，自算比率必撞覆盖 | §18.3–18.4 |
+| **EUR** | **fundamental17（周转率 / 5 年成长 / 流动性）** | **CLOSED** | 1.16（`rank(fnd17_aastturn)`，TO 1.3%） | 年度慢变量死锁：TO 1.3–3.0%、2Y 0.49、DD 7–28% 远大于 Returns；2 字段 × 4 骨架 8 条全灭 | §39 |
+| **EUR** | **analyst11（ESG E/S/G 打分）** | **CLOSED** | 0.13（`rank(anl11_2_e)`） | 3 字段 × 3 骨架 8 条全灭：\|S\| ≤0.27、2Y ≤0.69、`CONCENTRATED_WEIGHT` 全 FAIL（离散打分并列权重） | §39 |
 | **USA** | **裸 IV 价差 + pcr_oi 门控**（`call_iv − put_iv`，270/180） | **BLOCKED** | 2.46（gJaXWW6M 原 INDUSTRY）/**2.19**（180+MARKET+d16 FULL `XgaVx5ez`） | `LOW_SUB_UNIVERSE_SHARPE` 结构性天花板 **0.91/0.95**：有界化 `(A−B)/mean` 与 `rank`/`group_rank` 包裸价差全崩（subU 0.10–0.60）；换 180+MARKET+decay 10–18+trunc 0.04–0.12 精扫卡 0.91；FULL 复核仍 FAIL。且 ACTIVE 孪生 `E5GO9zOG` 原式同构（仅 MARKET），族内相关 0.93（平台≈0.99）；IV 字段 alphaCount 15000+ prod 拥挤。33 条 QUICK+1 FULL 实证 | §21（2026-11-21） |
 
 ### §21 裸 IV 价差族 subU 天花板（2026-11-21，33 QUICK + 1 FULL，额度 4953→4916）
@@ -1808,3 +1810,28 @@ EUR / TOPCS1600 / delay 1 / MARKET / decay 200 / truncation 0.08
 - **关键纠错（推翻 §37 过严目标）**：判定书 `PROD_CORRELATION limit=0.7` 是恒定展示值，不是字面硬阈值。N1KO59b7 prod 0.7431 FAIL、QPWQV88X prod 0.7354 PASS，实测真实门槛在 **0.735–0.743（≈0.74）**。此前把目标设成 <0.7 导致 corr 微观结构族等多轮无效压降尝试；0.735 已在安全区。⇒ 以后 prod 优化以"跨过 ≈0.74"为止，不要追求 <0.7。
 - **工程坑**：alpha 转 ACTIVE 后 `is.checks` 会移除 PROD/SELF_CORRELATION 项，真实值只从顶层 `is.prodCorrelation` / `is.selfCorrelation` 读；Bash 后台包装器反复误报 `status=failed`，但脚本实际输出 `SIM_DONE`/`FULL_DONE` 并落盘完整结果，须以结果文件与日志 tail 为准；三 `rank` 腿混骨需 `--max-same-op 3`。
 - **证据**：报告 `WQB-workspace/eur_anl4_optimize_2026-11-29.md`；`.workbuddy/tmp/eur_anl4_full_result_1129.json`、`eur_anl4_preflight_1129.json`。
+
+## §39 EUR 两个新族单腿扫描：fundamental17 与 analyst11(ESG) 均 CLOSED（2026-12-01，16 QUICK）
+
+- **背景**：EUR/D1/TOPCS1600（×2.0）既有 7 条 ACTIVE 已占 `analyst15`/`analyst39`/`anl4_sadaf_fcf`/`mdl77_rvm_pfcfmtt`/价格反转/`fnd17_ebitda2ev`。本轮按 `recommend_fields.py --theme` 的蓝海排行找未测族，先做单腿骨架扫描。
+- **fundamental17（315 字段，αCount 中位 3，年龄 1583–1856 天，cov 0.73）**：`fnd17_aastturn`（资产周转）与 `fnd17_revtrendgr`（5 年营收增速）× `rank` / `ts_delta63` / `group_rank(ts_rank504)` / `ts_rank250` 共 8 条 QUICK。最好 `rank(fnd17_aastturn)` S 1.16 / TO **1.3%** / 2Y **0.49** / SubU 0.57 / DD 7.23% > Ret 4.19%；其余 |S| ≤0.38 或为负。⇒ 年度慢变量换手死锁（原则 64 再证），**整族 CLOSED 作主信号**。
+- **analyst11（ESG：`anl11_2_gse` / `_e` / `_g`，cov 0.80–0.82，αCount 1–3，年龄 ≥500 天）**：3 字段 × `rank` / `ts_delta63` / `group_rank(ts_rank504)` 共 8 条 QUICK。|S| **≤0.27**，2Y ≤0.69，`ts_delta63` 版 TO 0.75%（低于下限），**`CONCENTRATED_WEIGHT` 全 FAIL**（离散打分并列导致权重集中）。⇒ 该族在 EUR 无截面区分度，**CLOSED**（IND 的 analyst11 resource_efficiency S 0.22 同源）。
+- **字段供给边界确认**：EUR 快照中「年龄≥500 + MATRIX + cov≥0.6 + ac<200」只剩 8 个 dataset：analyst10(509)/fundamental17(295)/analyst11(198)/analyst4(152)/analyst69(30)/fundamental23(25)/analyst39(24)/analyst9(4)；其中 analyst10(§22–23)、fundamental17、analyst11 已关闭，analyst69 为报告期元数据，analyst39 已饱和，analyst9 仅 4 个。⇒ **EUR 新主腿族已基本枯竭**，剩余空间在 analyst4 / fundamental23 的变体与已验证骨架的正交配重。
+- **判定：两族 NO-GO，未提交，额度未消耗。**
+- **收尾补测 — `mdl30` 预测惊喜 × `fnd90` Piotroski 互补组合（4 条 QUICK）**：目标是让 mdl30 的 SubU（0.91 PASS）补 fnd90 的 SubU（0.52），让 fnd90 的 2Y（1.88 PASS）补 mdl30 的 2Y（0.70）。权重 0.5/0.5、0.6/0.4、0.7/0.3、0.4/0.6，S 仅 **1.19–1.23**、`IS_LADDER_SHARPE` **0.63–1.03 FAIL**、`CONCENTRATED_WEIGHT` **4/4 FAIL**（fnd90 离散整数分 + cov 0.58 导致权重集中）。⇒ 两块短板不能线性互补，**该组合 CLOSED**；fnd90 只可作低权重配重，不能与整数型 surprise 组双 rank。
+- **收尾补测 — `mdl30` 主腿（65%）+ fundamental23 / analyst4 正交腿（35%）6 条 QUICK**：`cashflow_invst/equity`、`-debt_st/equity`、`-debt_lt/equity`、`assets_curr/equity`、`anl4_sadaf_fcf_number`、`-anl4_sadaf_dts_fcf`。结果 S **0.76–1.06**（主腿单腿 1.46，被配重腿稀释）、`IS_LADDER_SHARPE` **−0.31~0.74**、`CONCENTRATED_WEIGHT` **6/6 FAIL**、Margin 全 <10‱。⇒ 这两族配重腿既无自身信号又把换手/权重结构打坏，**fundamental23（投资/杠杆/营运资本）与 analyst4（FCF 预期覆盖/离散度）作正交腿 CLOSED**；`debt` 已在 ACTIVE 池，静态检查会直接拦截。
+
+## §40 EUR 四腿强力结构（S 2.28）prod 地板 0.7256 + 新结构族全军覆没（2026-12-01，约 40 QUICK + 9 FULL + 6 次提交实测）
+
+- **背景**：用户授权放开 EUR 全部字段、允许组合腿，目标 Fitness > 2.0。
+- **建成的强结构**（SUBINDUSTRY / d0 / trunc 0.08）：`0.1*rank(fnd17_ebitda2ev)+0.3*rank(ts_delta(anl4_sadaf_epsr_mean,189)/close)+0.3*rank(-ts_delta(close,6))+0.15*rank(fnd17_fcfmtt/fnd17_mktcap)+0.15*rank(-ts_std_dev(returns,150))`，QUICK S **2.28** / F **2.12** / TO 12.2%，全绿。另有 `p1`（S 2.77 / F 2.63）与 `k_4leg_b`（S 2.71 / F 2.60）两条 S>2.5 档，但 SubU 1.26–1.47 挂。
+- **提交实测（9 次 FULL + 6 次 POST 探测）PROD_CORRELATION 收敛轨迹**：0.7590（INDUSTRY 基准）→ 0.7505（epsr 252）→ **0.7306（SUBINDUSTRY）** → 0.7306（trunc 0.04，无效）→ 0.7273（反转 20% + FCF 20%）→ **0.7256（反转 30%，S 2.28）**。⇒ **该结构族 prod 地板 ≈0.725**，参数微调无法再降。
+- **去相关手段全废**：应计腿（CW FAIL，S 2.70）、内部人买卖比（CW + Ladder 1.33）、分析师预测离散度（F 1.97）、质量替代估值（F 1.73）、3 日反转（SubU 1.11/1.15）、风险调整反转（F 1.99）、SECTOR/SUBINDUSTRY 切换（±0.014）、低波动窗口 150–250（±0.03，且 SubU 反降）。
+- **重要纠错（推翻 §38 结论）**：判定书 `PROD_CORRELATION` 的 cutoff **是 0.7 严格阈值**，不是「≈0.74 实测门槛」。§38 的 QPWQV88X（prod 0.7354）能 PASS 是因为它同时满足「Sharpe 比相关生产 alpha 高 ≥10%」，不是阈值放宽。本轮 0.7256 仍 FAIL ⇒ 相关生产 alpha 的 Sharpe > 2.07，而 S 一旦 >2.25 又会被 SubU 拦死，**该结构族在 EUR 结构性无解，CLOSED**。
+- **新结构族探测（10 条 QUICK，全部失败）**：
+  - `model50` 国别中性评分栈（earnings_valuation / profitability / FCF_valuation / forecast_revision）：直接 `rank` 得 S 0.32、TO 1.2%；`ts_backfill(x,20)` 报 *does not support event inputs*；`vec_avg(x)` 返回 ERROR。
+  - `ai_equity_alpha`（会计法证 / 应计分析）：`rank` 与 `ts_backfill` 均报 event 输入不支持。
+  - `insider_feats` 内部人买卖比：单腿 S −0.23；`vec_avg` ERROR。
+  - `intraday_pv_feats` 盘口微结构（买卖价差、卖挂单/成交量比）作腿：TO **26–30%**、S 0.27–0.97、Margin <10‱。
+  - ⇒ **事件型 dataset（model50 / ai_equity_alpha / insider_feats / analyst45 等）在 FASTEXPR 里 rank/ts_backfill/vec_avg 全部不可用**，必须换其他聚合方式才有机会；微观结构族换手爆表（§38 结论再证）。
+- **判定：NO-GO，未提交，今日额度未消耗。** 保留最佳候选 `wpNQnrW6`（S 2.28 / F 2.12 / prod 0.7256）待生产池轮换后重试；EUR 该结构族的下一步只能靠生产池变化或新 dataset 上线，不宜继续在族内调参。
