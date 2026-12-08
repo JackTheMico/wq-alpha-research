@@ -36,7 +36,9 @@ import hashlib
 import json
 import os
 import re
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -48,6 +50,17 @@ from requests.auth import HTTPBasicAuth
 import numpy as np
 
 API_BASE = "https://api.worldquantbrain.com"
+
+# ---------------------------------------------------------------- 吞吐相关常量
+# 官文档 multi-alpha-simulation：顾问可**同时**跑最多 8 个多仿真，每个含最多 10 个 alpha。
+# 旧实现（≤2026-12）把这条读成"保守串行"，导致在飞仿真数长期只有 10 个，
+# 一天连 5000 条额度的零头都用不掉。这里显式建模为「并发批次」。
+MAX_CONCURRENT_MULTI_SIM = 8
+MAX_BATCH_SIZE = 10
+DEFAULT_CONCURRENCY = 4  # 默认 4 批 × 10 = 40 条在飞；稳定且留有余量
+
+# 单次多仿真报资源不足时，把该批对半拆开重试（文档建议"减小批内数量重试"）
+RESOURCE_ERROR_HINT = "more resources than are available"
 
 # 官文档 consultant-submission-tests：Thresholds for consultants
 CONSULTANT_THRESHOLDS = {
@@ -201,6 +214,10 @@ def quality_notes(is_: dict) -> list[str]:
 # GET /simulations/<id> 的终态；WARNING 也可能带 alpha
 TERMINAL_STATUSES = {"COMPLETE", "WARNING", "ERROR", "TIMEOUT", "FAIL", "CANCELLED"}
 ALPHA_STATUSES = {"COMPLETE", "WARNING"}
+
+# 这些终态是「平台侧临时失败」，额度已扣但没产出 alpha —— 值得单独重跑一次。
+# CANCELLED 在并发批次里很常见（实测占 16%），是当前最大的额度浪费来源。
+RETRYABLE_STATUSES = {"CANCELLED", "ERROR", "FAIL", "TIMEOUT"}
 
 # 会阻断提交的 IS 检查（顾问面板实测出现的项）
 BLOCKING_CHECKS = {
@@ -447,7 +464,12 @@ class SimulationCache:
 
 
 class BrainSession:
-    """带认证、限流与多仿真支持的 BRAIN 会话。"""
+    """带认证、限流与多仿真支持的 BRAIN 会话。
+
+    **并发模型**：`requests.Session` 不是线程安全的，因此每个工作线程各自持有一个
+    `Session`（严格说：线程局部），认证仍走 HTTPBasicAuth，天然可复制。
+    主线程继续用 `self.http`，外部代码无需改动。
+    """
 
     def __init__(
         self,
@@ -458,6 +480,7 @@ class BrainSession:
         timeout: tuple[float, float] = (10, 120),
         max_retries: int = 3,
         poll_cap: float = 900.0,
+        sim_concurrency: int = DEFAULT_CONCURRENCY,
     ) -> None:
         self.username, self.password = load_credentials(
             username, password, str(credential_file)
@@ -470,6 +493,18 @@ class BrainSession:
         self.timeout = timeout
         self.max_retries = max_retries
         self.poll_cap = poll_cap
+        # 并发多仿真批次数（1 = 旧的串行行为）
+        self.sim_concurrency = max(1, int(sim_concurrency))
+        self._tls = threading.local()
+        self._print_lock = threading.Lock()
+        self._quota_lock = threading.Lock()
+        self._auth_lock = threading.Lock()
+        self._auth_gen = 0
+        # 累计已消耗的仿真条数（本进程内，用来对账 5000 额度）
+        self.sims_launched = 0
+        # 累计 HTTP 请求数（平台另有 X-RateLimit-Limit-Minute=30 的请求速率闸门，
+        # 高并发轮询必须盯住这个数，否则会把自己撞成 429）
+        self.requests_made = 0
         self.user_id: Optional[str] = None
         self.permissions: list[str] = []
         self.expiry: float = 0.0
@@ -478,6 +513,55 @@ class BrainSession:
             "remaining": None,
             "reset": None,
         }
+
+    # ------------------------------------------------------------- 线程局部连接
+    def _new_session(self) -> requests.Session:
+        """建一个与主会话等价的新 Session（认证头 + 主会话已有 cookie）。"""
+        sess = requests.Session()
+        sess.auth = HTTPBasicAuth(self.username, self.password)
+        sess.headers.update(
+            {"Content-Type": "application/json", "Accept": "application/json"}
+        )
+        # `authenticate()` 的响应会种下会话 cookie；新线程只带 BasicAuth 会被判 401
+        # （实测：并发跑到 worker 线程全量 401 "Incorrect authentication credentials"）。
+        try:
+            for cookie in self.http.cookies:
+                sess.cookies.set_cookie(cookie)
+        except Exception:  # noqa: BLE001 - cookie 拷贝失败就靠 401 重认证兜底
+            pass
+        return sess
+
+    def _http(self) -> requests.Session:
+        """取当前线程专属的 Session（主线程直接复用 self.http）。"""
+        if threading.current_thread() is threading.main_thread():
+            return self.http
+        sess = getattr(self._tls, "http", None)
+        if sess is None:
+            sess = self._new_session()
+            self._tls.http = sess
+        return sess
+
+    def _authenticate_current_thread(self) -> None:
+        """在**当前线程的 Session** 上重做认证（并发时 401 的修复点）。
+
+        主线程的 `authenticate()` 只更新 `self.http`，worker 线程不会因此拿到新 cookie，
+        所以这里必须按线程重认证。用 `_auth_gen` 代际号避免 8 个线程同时打认证端点。
+        """
+        with self._auth_lock:
+            if getattr(self._tls, "auth_gen", -1) >= self._auth_gen:
+                return  # 别的线程刚认证过，理论上同源 cookie 已可用
+            sess = self._http()
+            resp = sess.post(f"{API_BASE}/authentication", timeout=self.timeout)
+            if resp.status_code == 201:
+                self._auth_gen += 1
+                self._tls.auth_gen = self._auth_gen
+            # 失败交给上层按 401 处理
+
+    def _log(self, msg: str) -> None:
+        """并发下保证整行不被打断。"""
+        with self._print_lock:
+            print(msg, flush=True)
+
 
     # ------------------------------------------------------------------ 认证
     def authenticate(self) -> dict:
@@ -500,6 +584,8 @@ class BrainSession:
         self.user_id = data.get("user", {}).get("id")
         self.permissions = data.get("permissions", [])
         self.expiry = float(data.get("token", {}).get("expiry", 0))
+        self._auth_gen += 1
+        self._tls.auth_gen = self._auth_gen
         return data
 
     @property
@@ -523,15 +609,21 @@ class BrainSession:
         url = path if path.startswith("http") else f"{API_BASE}{path}"
         kwargs.setdefault("timeout", self.timeout)
         for attempt in range(self.max_retries + 1):
-            resp = self.http.request(method, url, **kwargs)
+            resp = self._http().request(method, url, **kwargs)
+            with self._quota_lock:
+                self.requests_made += 1
             if resp.status_code == 429:
                 wait = float(resp.headers.get("Retry-After", 30))
                 if attempt == self.max_retries:
                     raise BrainError(f"429 限流，重试耗尽：{url}")
                 time.sleep(wait)
                 continue
-            if resp.status_code == 401 and attempt == 0:
-                self.authenticate().pop("token", None)
+            if resp.status_code == 401 and attempt < self.max_retries:
+                # 主线程走完整认证（含生物识别/错误码提示）；worker 线程按线程重认证
+                if threading.current_thread() is threading.main_thread():
+                    self.authenticate().pop("token", None)
+                else:
+                    self._authenticate_current_thread()
                 continue
             self._capture_rate_limit(resp)
             return resp
@@ -540,11 +632,13 @@ class BrainSession:
     def _capture_rate_limit(self, resp: requests.Response) -> None:
         h = resp.headers
         if "X-Ratelimit-Limit" in h:
-            self.rate_limit = {
-                "limit": h.get("X-Ratelimit-Limit"),
-                "remaining": h.get("X-Ratelimit-Remaining"),
-                "reset": h.get("X-Ratelimit-Reset"),
-            }
+            # 并发线程会同时写这几个字段，加锁避免读到半更新的 dict
+            with self._quota_lock:
+                self.rate_limit = {
+                    "limit": h.get("X-Ratelimit-Limit"),
+                    "remaining": h.get("X-Ratelimit-Remaining"),
+                    "reset": h.get("X-Ratelimit-Reset"),
+                }
 
     @property
     def remaining_simulations(self) -> Optional[int]:
@@ -570,6 +664,8 @@ class BrainSession:
         """提交单个仿真，返回 simulation id。"""
         resp = self.request("POST", "/simulations", json=payload)
         self._raise_for(resp, "提交仿真")
+        with self._quota_lock:
+            self.sims_launched += 1
         return self._sim_id_from(resp)
 
     def simulate_multi(self, payloads: Sequence[dict]) -> str:
@@ -594,6 +690,8 @@ class BrainSession:
                     raise BrainError(f"多仿真 {key} 不一致：{a} != {b}")
         resp = self.request("POST", "/simulations", json=payloads)
         self._raise_for(resp, "提交多仿真")
+        with self._quota_lock:
+            self.sims_launched += len(payloads)
         return self._sim_id_from(resp)
 
     @staticmethod
@@ -603,50 +701,138 @@ class BrainSession:
             raise BrainError("响应缺少 Location 头，无法获取 simulation id")
         return loc.rstrip("/").split("/")[-1]
 
-    def wait(self, sim_id: str, *, verbose: bool = False) -> SimulationResult:
-        """按 `Retry-After` 头轮询直到终态（文档规定的正确等待方式）。"""
+    def _poll_once(
+        self, sim_id: str, *, verbose: bool = False
+    ) -> tuple[SimulationResult, bool, float]:
+        """对单个 simulation 做一次 GET，返回 (结果, 是否终态, 建议等待秒数)。"""
+        resp = self.request("GET", f"/simulations/{sim_id}")
+        self._raise_for(resp, f"查询仿真 {sim_id}")
+        data = resp.json() if resp.content else {}
+        # 实测：仿真进行中的 GET 只返回 progress、不带 status 字段，
+        # 因此以 progress / alpha 的存在性兜底推导状态。
+        status = data.get("status")
+        if not status:
+            if data.get("alpha"):
+                status = "COMPLETE"
+            elif data.get("children"):
+                status = "COMPLETE"
+            elif data.get("progress") is not None:
+                status = "SIMULATING"
+            else:
+                status = "WAITING"
+        result = SimulationResult(
+            simulation_id=sim_id,
+            status=status,
+            alpha_id=data.get("alpha"),
+            message=data.get("message", "") or "",
+            location=data.get("location") or {},
+            children=list(data.get("children") or []),
+            progress=data.get("progress"),
+            payload=data,
+        )
+        # Retry-After 缺省或为 0 即表示已到终态
+        retry_after = resp.headers.get("Retry-After")
+        done = not retry_after or float(retry_after) == 0
+        done = done and (status in TERMINAL_STATUSES or status in ALPHA_STATUSES)
+        wait = float(retry_after) if retry_after else 5.0
+        return result, done, max(wait, 1.0)
+
+    def wait_many(
+        self, sim_ids: Sequence[str], *, verbose: bool = False
+    ) -> dict[str, SimulationResult]:
+        """并发轮询一批 simulation —— **代表性轮询 + 一次性扇出**。
+
+        一批 10 个 child 如果每轮都全量 GET，一轮就是 10 个请求；仿真 2–3 分钟、
+        5 秒一轮 → 单批就要 ~300 个请求。平台的 `X-RateLimit-Limit-Minute` 只有 **30/分钟**，
+        全量轮询会把自己撞成 429。
+
+        实测同批 children 几乎同时完成，所以策略是：
+        1. 只盯**第一个** child（1 个请求/轮）等它出终态；
+        2. 它完成后一次性扇出，把剩余 child 全部并发 GET 一遍；
+        3. 仍有未完成的，回到 1。
+
+        请求量从 O(轮数 × 批内条数) 降到 O(轮数 + 批内条数)。
+        """
+        ids = [str(i) for i in sim_ids if i]
+        out: dict[str, SimulationResult] = {}
+        if not ids:
+            return out
+        if len(ids) == 1:
+            out[ids[0]] = self.wait(ids[0], verbose=verbose)
+            return out
+
+        pending = list(ids)
         waited = 0.0
-        last: SimulationResult = SimulationResult(sim_id, "UNKNOWN")
-        last_progress: Optional[float] = None
-        while waited <= self.poll_cap:
-            resp = self.request("GET", f"/simulations/{sim_id}")
-            self._raise_for(resp, f"查询仿真 {sim_id}")
-            data = resp.json() if resp.content else {}
-            # 实测：仿真进行中的 GET 只返回 progress、不带 status 字段，
-            # 因此以 progress / alpha 的存在性兜底推导状态。
-            status = data.get("status")
-            if not status:
-                if data.get("alpha"):
-                    status = "COMPLETE"
-                elif data.get("children"):
-                    status = "COMPLETE"
-                elif data.get("progress") is not None:
-                    status = "SIMULATING"
-                else:
-                    status = "WAITING"
-            last = SimulationResult(
-                simulation_id=sim_id,
-                status=status,
-                alpha_id=data.get("alpha"),
-                message=data.get("message", "") or "",
-                location=data.get("location") or {},
-                children=list(data.get("children") or []),
-                progress=data.get("progress"),
-                payload=data,
-            )
-            # Retry-After 缺省或为 0 即表示已到终态
-            retry_after = resp.headers.get("Retry-After")
-            done = not retry_after or float(retry_after) == 0
-            if verbose and not done:
-                print(
-                    f"  [{sim_id}] {status} progress={last.progress} "
-                    f"wait={retry_after}s limit_left={self.remaining_simulations}"
+        waves = 0
+        last_print = 0.0
+        while pending and waited <= self.poll_cap:
+            probe = pending[0]
+            res, done, sleep_for = self._poll_once(probe, verbose=verbose)
+            if not done:
+                if verbose and (time.monotonic() - last_print) >= 30:
+                    last_print = time.monotonic()
+                    self._log(
+                        f"    等待代表条 progress={res.progress} wait={sleep_for:.0f}s "
+                        f"pending={len(pending)} limit_left={self.remaining_simulations}"
+                    )
+                time.sleep(sleep_for)
+                waited += sleep_for
+                continue
+            out[probe] = res
+            pending.remove(probe)
+            if not pending:
+                break
+            # 代表条已终态 → 扇出：剩余 child 一次性并发 GET
+            waves += 1
+            batch = list(pending)
+            with ThreadPoolExecutor(max_workers=min(len(batch), MAX_CONCURRENT_MULTI_SIM)) as pool:
+                futures = {pool.submit(self._poll_once, sid, verbose=False): sid for sid in batch}
+                for fut in as_completed(futures):
+                    sid = futures[fut]
+                    try:
+                        r, d, _w = fut.result()
+                    except Exception as exc:  # noqa: BLE001
+                        out[sid] = SimulationResult(sid, "ERROR", message=f"轮询失败：{exc}")
+                        pending.remove(sid)
+                        continue
+                    if d:
+                        out[sid] = r
+                        pending.remove(sid)
+            if verbose:
+                self._log(
+                    f"    扇出#{waves}：{len(ids) - len(pending)}/{len(ids)} 已完成，"
+                    f"剩 {len(pending)} limit_left={self.remaining_simulations}"
                 )
-            if done and (status in TERMINAL_STATUSES or status in ALPHA_STATUSES):
+            if pending:
+                time.sleep(3.0)
+                waited += 3.0
+
+        for sid in pending:
+            out[sid] = SimulationResult(
+                sid, "TIMEOUT", message=f"轮询超过 {self.poll_cap}s 未达终态"
+            )
+        return out
+
+    def wait(self, sim_id: str, *, verbose: bool = False) -> SimulationResult:
+        """按 `Retry-After` 头轮询直到终态（文档规定的正确等待方式）。
+
+        `verbose` 的进度行**按 30 秒节流**：5000 条规模下不节流会刷出十万行日志。
+        """
+        waited = 0.0
+        last_print = 0.0
+        last: SimulationResult = SimulationResult(sim_id, "UNKNOWN")
+        while waited <= self.poll_cap:
+            last, done, sleep_for = self._poll_once(sim_id, verbose=verbose)
+            if verbose and not done and (time.monotonic() - last_print) >= 30:
+                last_print = time.monotonic()
+                self._log(
+                    f"  [{sim_id}] {last.status} progress={last.progress} "
+                    f"wait={sleep_for:.0f}s limit_left={self.remaining_simulations}"
+                )
+            if done:
                 return last
-            sleep_for = float(retry_after) if retry_after else 5.0
-            time.sleep(max(sleep_for, 1.0))
-            waited += max(sleep_for, 1.0)
+            time.sleep(sleep_for)
+            waited += sleep_for
         last.message = last.message or f"轮询超过 {self.poll_cap}s 未达终态"
         return last
 
@@ -666,9 +852,14 @@ class BrainSession:
         )
 
     def run_many(
-        self, payloads: Sequence[dict], *, batch_size: int = 8, verbose: bool = False
+        self,
+        payloads: Sequence[dict],
+        *,
+        batch_size: int = MAX_BATCH_SIZE,
+        verbose: bool = False,
+        concurrency: Optional[int] = None,
     ) -> list[SimulationResult]:
-        """把 payloads 按多仿真不变项分组，组内切成 ≤batch_size 批次依次执行。
+        """把 payloads 按多仿真不变项分组，组内切成 ≤batch_size 批次**并发**执行。
 
         **自动分组**：`region / delay / instrumentType / language / type` 不同的 payload
         不能进同一批（平台报 `多仿真 region 不一致: AMR != EUR`）。这里按这 5 项分桶，
@@ -676,8 +867,10 @@ class BrainSession:
         会让一整轮研究脚本在提交阶段 1 秒内死掉，白等一次。
         返回顺序与入参顺序严格一致（内部记录下标回填）。
 
-        顾问最多 8 个并发多仿真；这里保守串行，避免触发资源错误
-        （"The simulation requires more resources than are available"）。
+        **并发**：平台允许同时跑 `MAX_CONCURRENT_MULTI_SIM`(=8) 个多仿真。这里把
+        payload 切成 `batch_size`(≤10) 的小批后，用 `concurrency` 个批次同时在飞。
+        旧实现是纯串行（在飞恒为 10 条），一天最多跑几百条；默认并发 4 即在飞 40 条。
+        传 `concurrency=1` 可退回旧的串行行为（排障时用）。
         """
         payloads = list(payloads)
         if not payloads:
@@ -687,70 +880,164 @@ class BrainSession:
         for idx, payload in enumerate(payloads):
             groups.setdefault(self.multi_sim_group_key(payload), []).append(idx)
 
-        if len(groups) > 1 and verbose:
+        concurrency = max(1, int(self.sim_concurrency if concurrency is None else concurrency))
+        batch_size = max(2, min(int(batch_size), MAX_BATCH_SIZE))
+
+        # 先切成"一次多仿真 POST"的粒度，再按 concurrency 并发
+        chunks: list[tuple[list[int], list[dict]]] = []
+        for key, idxs in groups.items():
+            subset = [payloads[i] for i in idxs]
+            for start in range(0, len(subset), batch_size):
+                chunks.append((idxs[start : start + batch_size], subset[start : start + batch_size]))
+
+        if verbose:
             desc = ", ".join(
                 f"({'/'.join(str(x) for x in key)})×{len(idxs)}" for key, idxs in groups.items()
             )
-            print(f"payload 跨 {len(groups)} 个多仿真组，自动分组串行：{desc}")
+            self._log(
+                f"多仿真调度：{len(payloads)} 条 → {len(chunks)} 批（每批 ≤{batch_size}）"
+                f"，并发 {min(concurrency, len(chunks))} 批 ≈ {min(concurrency, len(chunks)) * batch_size} 条在飞"
+            )
+            if len(groups) > 1:
+                self._log(f"  分组：{desc}")
 
         ordered: list[Optional[SimulationResult]] = [None] * len(payloads)
-        for key, idxs in groups.items():
-            subset = [payloads[i] for i in idxs]
-            if verbose and len(groups) > 1:
-                print(f"-- 组 {'/'.join(str(x) for x in key)}：{len(subset)} 个")
-            for pos, res in enumerate(
-                self._run_batch(subset, batch_size=batch_size, verbose=verbose)
-            ):
-                if pos < len(idxs):
-                    ordered[idxs[pos]] = res
+        total = len(chunks)
+        finished = 0
+
+        def run_one(chunk: list[dict]) -> list[SimulationResult]:
+            return self._run_chunk(chunk, verbose=verbose)
+
+        if concurrency == 1 or total == 1:
+            for idxs, chunk in chunks:
+                for pos, res in enumerate(run_one(chunk)):
+                    if pos < len(idxs):
+                        ordered[idxs[pos]] = res
+                finished += 1
+            return [r for r in ordered if r is not None]
+
+        with ThreadPoolExecutor(max_workers=min(concurrency, total)) as pool:
+            futures = {pool.submit(run_one, chunk): idxs for idxs, chunk in chunks}
+            for fut in as_completed(futures):
+                idxs = futures[fut]
+                try:
+                    res_list = fut.result()
+                except Exception as exc:  # noqa: BLE001 - 单批失败不该终止整轮
+                    self._log(f"  ! 批次失败（{len(idxs)} 条）：{exc}")
+                    res_list = [
+                        SimulationResult("", "ERROR", message=f"批次异常：{exc}") for _ in idxs
+                    ]
+                for pos, res in enumerate(res_list):
+                    if pos < len(idxs):
+                        ordered[idxs[pos]] = res
+                finished += 1
+                if verbose:
+                    self._log(f"  -- 批次完成 {finished}/{total}（额度剩 {self.remaining_simulations}）")
         return [r for r in ordered if r is not None]
 
-    def _run_batch(
-        self, payloads: Sequence[dict], *, batch_size: int = 8, verbose: bool = False
+    def _run_chunk(
+        self, chunk: Sequence[dict], *, verbose: bool = False, retries: int = 1
     ) -> list[SimulationResult]:
-        """执行同一多仿真不变项下的 payload（已由 `run_many` 分好组）。"""
-        payloads = list(payloads)
-        results: list[SimulationResult] = []
-        if not payloads:
-            return results
-        if len(payloads) == 1 or not self.supports_multi_simulation:
-            for i, p in enumerate(payloads):
-                if verbose:
-                    print(f"[{i + 1}/{len(payloads)}] 单仿真")
-                results.append(self.run(p, verbose=verbose))
-                time.sleep(2)
-            return results
+        """跑**一个**多仿真批次（≤10 条），资源不足时自动对半拆分重试。
 
-        batch_size = max(2, min(batch_size, 10))
-        for start in range(0, len(payloads), batch_size):
-            chunk = payloads[start : start + batch_size]
-            if len(chunk) == 1:
-                results.append(self.run(chunk[0], verbose=verbose))
-                continue
-            if verbose:
-                print(f"多仿真批次 [{start + 1}..{start + len(chunk)}] / {len(payloads)}")
+        `retries`：批次里出现 CANCELLED / ERROR 的子仿真时，**单独重跑一次**。
+        实测（2026-12-04 EUR 600 条，并发 4）有 95 条（16%）被平台直接 CANCELLED，
+        而这 16% 是真金白银扣掉的额度 —— 不重跑等于每轮白烧六分之一。
+        """
+        chunk = list(chunk)
+        if not chunk:
+            return []
+        if len(chunk) == 1 or not self.supports_multi_simulation:
+            out: list[SimulationResult] = []
+            for p in chunk:
+                out.append(self.run(p, verbose=verbose))
+            return out
+
+        try:
             parent_id = self.simulate_multi(chunk)
-            parent = self.wait(parent_id, verbose=verbose)
-            if parent.status not in ALPHA_STATUSES and not parent.children:
-                results.append(parent)
-                continue
-            # children 顺序与提交顺序一致，回填原始 payload 以便写去重缓存
-            for idx, child_id in enumerate(parent.children):
-                child = self.wait(child_id, verbose=verbose)
-                if idx < len(chunk):
-                    child.payload = chunk[idx]
-                results.append(child)
-                if len(chunk) == 1 and not child.alpha_id:
-                    child.message = child.message or parent.message
-            time.sleep(2)
-        return results
+        except BrainError as exc:
+            if RESOURCE_ERROR_HINT in str(exc) and len(chunk) > 2:
+                half = len(chunk) // 2
+                self._log(f"  ! 资源不足，批次 {len(chunk)} 拆成 {half}+{len(chunk) - half} 重试")
+                return self._run_chunk(
+                    chunk[:half], verbose=verbose, retries=retries
+                ) + self._run_chunk(chunk[half:], verbose=verbose, retries=retries)
+            raise
+        parent = self.wait(parent_id, verbose=verbose)
+        if parent.status not in ALPHA_STATUSES and not parent.children:
+            return [parent]
+        # children 顺序与提交顺序一致；并发轮询，避免尾部延迟 ×10
+        child_map = self.wait_many(parent.children, verbose=verbose)
+        out = []
+        for idx, child_id in enumerate(parent.children):
+            child = child_map.get(
+                str(child_id),
+                SimulationResult(str(child_id), "TIMEOUT", message="子仿真轮询缺失"),
+            )
+            if idx < len(chunk):
+                child.payload = chunk[idx]
+            if not child.alpha_id:
+                child.message = child.message or parent.message
+            out.append(child)
+
+        # 被平台取消/报错的子仿真：重跑一次（额度已扣，必须榨出结果）
+        if retries > 0:
+            dead = [i for i, r in enumerate(out)
+                    if not r.alpha_id and r.status in RETRYABLE_STATUSES]
+            if dead:
+                self._log(f"  ↻ 批次内 {len(dead)} 条异常（{out[dead[0]].status}），重跑")
+                if len(dead) >= 3:
+                    # 大多数情况是整批被资源挤掉，成批重投比逐条串行快 10 倍；
+                    # retries=0 避免再被取消时无限递归。
+                    redo = self._run_chunk(
+                        [chunk[i] for i in dead], verbose=verbose, retries=0
+                    )
+                    for i, r in zip(dead, redo):
+                        if r.alpha_id:
+                            r.payload = chunk[i]
+                            out[i] = r
+                else:
+                    for i in dead:
+                        retry = self.run(chunk[i], verbose=verbose)
+                        if retry.alpha_id:
+                            retry.payload = chunk[i]
+                            out[i] = retry
+        return out
+
+    def fetch_alphas(
+        self, alpha_ids: Sequence[str], *, concurrency: int = 8
+    ) -> dict[str, dict]:
+        """并发拉取一批 alpha 的完整指标（旧实现逐个 GET，5000 条要串行半小时）。"""
+        ids = [str(a) for a in alpha_ids if a]
+        out: dict[str, dict] = {}
+        if not ids:
+            return out
+        workers = max(1, min(int(concurrency), len(ids)))
+
+        def one(aid: str) -> tuple[str, dict]:
+            try:
+                return aid, self.alpha(aid)
+            except Exception as exc:  # noqa: BLE001
+                return aid, {"_error": str(exc)}
+
+        if workers == 1:
+            for aid in ids:
+                k, v = one(aid)
+                out[k] = v
+            return out
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for fut in as_completed([pool.submit(one, a) for a in ids]):
+                k, v = fut.result()
+                out[k] = v
+        return out
 
     def run_cached(
         self,
         payloads: Sequence[dict],
         cache: SimulationCache,
         *,
-        batch_size: int = 8,
+        batch_size: int = MAX_BATCH_SIZE,
+        concurrency: Optional[int] = None,
         verbose: bool = False,
     ) -> list[SimulationResult]:
         """先查 hash 缓存，只对真正新的 payload 跑仿真。"""
@@ -763,7 +1050,9 @@ class BrainSession:
                     print(f"  命中缓存 -> {hit}")
             else:
                 fresh.append(p)
-        for res in self.run_many(fresh, batch_size=batch_size, verbose=verbose):
+        for res in self.run_many(
+            fresh, batch_size=batch_size, concurrency=concurrency, verbose=verbose
+        ):
             if res.alpha_id:
                 cache.add(res.payload, res.alpha_id)
             results.append(res)

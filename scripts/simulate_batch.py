@@ -1,4 +1,4 @@
-"""批量回测 / 提交工具（多仿真 + hash 去重 + 顾问级门槛）。
+"""批量回测 / 提交工具（多仿真 + 并发 + hash 去重 + 顾问级门槛）。
 
 替代此前每个 `wq_*_opt*.py` 中各自复制一份的 simulate() 样板代码。
 
@@ -8,19 +8,25 @@
     python scripts/simulate_batch.py --expr "group_rank(ts_rank(operating_income/equity,126),subindustry)"
 
     # 2) 跑一个变体文件（JSON：{"名称": "表达式"} 或 {"名称": {"expression":..., "decay":...}}）
-    python scripts/simulate_batch.py --file variants.json --batch-size 8
+    python scripts/simulate_batch.py --file variants.json
 
-    # 3) 只模拟不提交（默认）；加 --submit 把通过门槛且相关性安全的 alpha 提交
+    # 3) 高吞吐跑满额度：并发 4 批 × 10 条 = 40 条在飞，本轮最多消耗 800 条
+    python scripts/simulate_batch.py --file variants.json --concurrency 4 --target 800 --jsonl run.jsonl
+
+    # 4) 只模拟不提交（默认）；加 --submit 把通过门槛且相关性安全的 alpha 提交
     python scripts/simulate_batch.py --file variants.json --submit
 
-    # 4) 只看默认设置、不真正跑
+    # 5) 只看默认设置、不真正跑
     python scripts/simulate_batch.py --file variants.json --dry-run
 
-设计要点（对齐 2026-09 文档）
---------------------------
+设计要点（对齐 2026-09 / 2026-12 文档）
+------------------------------------
 * 多仿真一批 2..10 个，同批 `type/region/delay/language/instrumentType` 必须一致；
-* 轮询由 `Retry-After` 驱动；
-* `--cache` 默认开启（simulation_cache.jsonl），重复配置直接复用 alpha_id，不烧额度；
+* **并发批次**：平台允许同时跑 8 个多仿真，默认 4 批（40 条在飞）。
+  旧的纯串行实现（在飞恒为 10）一天连 5000 额度的零头都用不掉；
+* `--target` / `--min-quota` 做额度预算，避免超支或半路断供；
+* `--jsonl` 增量落盘，中断后重跑同一变体文件会命中 `--cache` 而**不重复烧额度**；
+* 指标并发拉取（旧实现 5000 条要串行 GET 半小时）；
 * 提交前先用本地门槛（顾问级 Sharpe>1.58 / Fitness>1.0 / TO 1%–70%）筛一遍；
 * 提交后必须二次确认 `status == ACTIVE`（201 不等于上线）。
 """
@@ -36,7 +42,10 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from wq_api import (  # noqa: E402
     BrainSession,
+    DEFAULT_CONCURRENCY,
     DEFAULT_SETTINGS,
+    MAX_BATCH_SIZE,
+    MAX_CONCURRENT_MULTI_SIM,
     SimulationCache,
     build_payload,
     submit_verified,
@@ -133,7 +142,15 @@ def main() -> int:
     src.add_argument("--expr", help="单个表达式")
     src.add_argument("--file", help="变体 JSON 文件")
     ap.add_argument("--name", default="adhoc", help="--expr 时的名称")
-    ap.add_argument("--batch-size", type=int, default=8, help="多仿真每批数量（2..10）")
+    ap.add_argument("--batch-size", type=int, default=MAX_BATCH_SIZE,
+                    help=f"多仿真每批数量（2..{MAX_BATCH_SIZE}，默认 {MAX_BATCH_SIZE}）")
+    ap.add_argument("--concurrency", type=int, default=DEFAULT_CONCURRENCY,
+                    help=f"同时进行的多仿真批次数（1..{MAX_CONCURRENT_MULTI_SIM}，默认 {DEFAULT_CONCURRENCY}"
+                         f" → 在飞 {DEFAULT_CONCURRENCY * MAX_BATCH_SIZE} 条）")
+    ap.add_argument("--target", type=int, default=None,
+                    help="本轮最多消耗多少条新仿真（按额度预算截断变体列表；命中缓存的不算）")
+    ap.add_argument("--min-quota", type=int, default=0,
+                    help="剩余额度低于该值时直接停止，不再发新批")
     ap.add_argument("--decay", type=int, default=None)
     ap.add_argument("--neutralization", default=None)
     ap.add_argument("--region", default=None)
@@ -146,9 +163,15 @@ def main() -> int:
     ap.add_argument("--submit", action="store_true", help="把通过本地门槛的 alpha 提交")
     ap.add_argument("--dry-run", action="store_true", help="只打印将要提交的 payload")
     ap.add_argument("--out", default="batch_results.json", help="结果落盘路径")
+    ap.add_argument("--jsonl", default=None,
+                    help="增量落盘（JSONL）：每批完成即写一行，中断不丢结果")
+    ap.add_argument("--metric-concurrency", type=int, default=8,
+                    help="并发拉取 alpha 指标的网络并发数（默认 8）")
     # 静态检查参数
     ap.add_argument("--field-rationale", default=None,
                     help='信号字段经济学解释，JSON 格式：{"字段名": "解释"}')
+    ap.add_argument("--field-rationale-file", default=None,
+                    help="从文件读取 field-rationale JSON（变体多时比内联更省事）")
     ap.add_argument("--allow-crowded", action="store_true",
                     help="豁免字段拥挤度检查（alphaCount > 500 的信号字段）")
     ap.add_argument("--allow-unknown-field", action="store_true",
@@ -192,9 +215,19 @@ def main() -> int:
         expr = spec.pop("expression")
         settings = dict(DEFAULT_SETTINGS)
         settings.update(overrides)
-        per_variant = {k: spec.pop(k) for k in list(spec) if k in DEFAULT_SETTINGS or k in (
-            "simulationMode", "testPeriod", "maxTrade", "maxPosition", "lookback",
-        )}
+        per_variant: dict[str, Any] = {}
+        # 支持 {"expression":..., "settings": {"decay": 5, ...}} 的嵌套写法
+        nested = spec.pop("settings", None)
+        if isinstance(nested, dict):
+            per_variant.update({k: v for k, v in nested.items() if v is not None})
+        per_variant.update(
+            {
+                k: spec.pop(k)
+                for k in list(spec)
+                if k in DEFAULT_SETTINGS
+                or k in ("simulationMode", "testPeriod", "maxTrade", "maxPosition", "lookback")
+            }
+        )
         settings.update(per_variant)
         payloads.append((name, build_payload(expr, settings=settings)))
 
@@ -250,11 +283,17 @@ def main() -> int:
         active_fields = load_active_fields(brain, region)
         print(f"ACTIVE 池已用字段: {len(active_fields)} 个")
 
-        # 解析 field-rationale
+        # 解析 field-rationale（内联 JSON 优先，其次读文件）
         field_rationale = {}
-        if args.field_rationale:
+        rationale_src = args.field_rationale
+        if not rationale_src and args.field_rationale_file:
             try:
-                field_rationale = json.loads(args.field_rationale)
+                rationale_src = Path(args.field_rationale_file).read_text(encoding="utf-8")
+            except OSError as exc:
+                ap.error(f"读不到 --field-rationale-file：{exc}")
+        if rationale_src:
+            try:
+                field_rationale = json.loads(rationale_src)
             except json.JSONDecodeError:
                 ap.error("--field-rationale 必须是合法 JSON")
 
@@ -299,54 +338,116 @@ def main() -> int:
     if cache and len(cache):
         print(f"去重缓存: {len(cache)} 条记录（{args.cache}）")
 
-    results = []
-    if cache:
-        named_payloads = payloads
-        fresh = [(n, p) for n, p in named_payloads if not cache.get(p)]
-        cached = [(n, p) for n, p in named_payloads if cache.get(p)]
-        for name, p in cached:
-            aid = cache.get(p)
-            print(f"命中缓存 {name} -> {aid}")
-            results.append({"name": name, "payload": p, "alpha_id": aid, "cached": True})
-        sim_results = brain.run_many([p for _, p in fresh], batch_size=args.batch_size, verbose=True)
-        for (name, p), res in zip(fresh, sim_results):
-            if res.alpha_id:
-                cache.add(p, res.alpha_id)
-            results.append(
-                {
-                    "name": name,
-                    "payload": p,
-                    "alpha_id": res.alpha_id,
-                    "status": res.status,
-                    "message": res.message,
-                    "location": res.location,
-                }
-            )
-    else:
-        sim_results = brain.run_many([p for _, p in payloads], batch_size=args.batch_size, verbose=True)
-        for (name, p), res in zip(payloads, sim_results):
-            results.append(
-                {
-                    "name": name,
-                    "payload": p,
-                    "alpha_id": res.alpha_id,
-                    "status": res.status,
-                    "message": res.message,
-                    "location": res.location,
-                }
-            )
+    # ---- 额度前置守卫：先算清楚这批要花多少、还剩多少 ----
+    quota_before = brain.remaining_simulations
+    if args.min_quota and quota_before is not None and quota_before < args.min_quota:
+        print(f"\n⛔ 剩余额度 {quota_before} < --min-quota {args.min_quota}，本轮不发仿真。")
+        return 2
 
-    # 拉指标 + 门槛判定
-    for row in results:
-        aid = row.get("alpha_id")
-        if not aid:
-            continue
-        alpha = brain.alpha(aid)
-        ok, msgs = brain.gate_report(alpha)
-        row.update({"alpha": alpha, "gate_ok": ok, "gate_msgs": msgs})
+    if cache:
+        fresh = [(n, p) for n, p in payloads if not cache.get(p)]
+        cached = [(n, p) for n, p in payloads if cache.get(p)]
+    else:
+        fresh, cached = list(payloads), []
+
+    skipped_by_target = 0
+    if args.target is not None and len(fresh) > args.target:
+        skipped_by_target = len(fresh) - args.target
+        print(
+            f"额度预算：变体 {len(fresh)} 条 > --target {args.target}，"
+            f"本轮只跑前 {args.target} 条（剩 {skipped_by_target} 条下次跑，缓存会接着续）"
+        )
+        fresh = fresh[: args.target]
+
+    concurrency = max(1, min(args.concurrency, MAX_CONCURRENT_MULTI_SIM))
+    batch_size = max(2, min(args.batch_size, MAX_BATCH_SIZE))
+    waves = max(1, -(-len(fresh) // max(1, concurrency * batch_size)))  # ceil
+    in_flight = min(concurrency, max(1, -(-len(fresh) // batch_size))) * batch_size
+    print(
+        f"吞吐配置：{len(fresh)} 条待跑，每批 {batch_size}，并发 {concurrency} 批 "
+        f"≈ {in_flight} 条在飞，预计 {waves} 波"
+    )
+
+    results: list[dict] = []
+    for name, p in cached:
+        aid = cache.get(p) if cache else None
+        print(f"命中缓存 {name} -> {aid}")
+        results.append({"name": name, "payload": p, "alpha_id": aid, "cached": True})
+
+    jsonl_fh = None
+    jsonl_path = None
+    if args.jsonl:
+        # 相对路径按**当前工作目录**解析（此前按 skill 目录解析，会把结果写进 skill 仓库里）
+        jsonl_path = Path(args.jsonl).expanduser().resolve()
+        jsonl_path.parent.mkdir(parents=True, exist_ok=True)
+        jsonl_fh = jsonl_path.open("a", encoding="utf-8")
+
+    def write_jsonl(rows: list[dict]) -> None:
+        if not jsonl_fh:
+            return
+        for r in rows:
+            jsonl_fh.write(
+                json.dumps(
+                    {
+                        "name": r.get("name"),
+                        "alpha_id": r.get("alpha_id"),
+                        "status": r.get("status"),
+                        "message": r.get("message"),
+                        "expression": (r.get("payload") or {}).get("regular"),
+                        "settings": (r.get("payload") or {}).get("settings"),
+                    },
+                    ensure_ascii=False,
+                    default=str,
+                )
+                + "\n"
+            )
+        jsonl_fh.flush()
+
+    t0 = time.time()
+    sim_results = brain.run_many(
+        [p for _, p in fresh],
+        batch_size=batch_size,
+        concurrency=concurrency,
+        verbose=True,
+    )
+    fresh_rows: list[dict] = []
+    for (name, p), res in zip(fresh, sim_results):
+        if res.alpha_id and cache:
+            cache.add(p, res.alpha_id)
+        fresh_rows.append(
+            {
+                "name": name,
+                "payload": p,
+                "alpha_id": res.alpha_id,
+                "status": res.status,
+                "message": res.message,
+                "location": res.location,
+            }
+        )
+    results.extend(fresh_rows)
+    write_jsonl(fresh_rows)
+    elapsed = time.time() - t0
+    failed = sum(1 for r in fresh_rows if not r.get("alpha_id"))
+
+    # 拉指标 + 门槛判定（并发 GET；旧实现串行，5000 条要半小时）
+    need = [r["alpha_id"] for r in results if r.get("alpha_id") and not r.get("alpha")]
+    if need:
+        print(f"拉取 {len(need)} 条指标（并发 {args.metric_concurrency}）…")
+        fetched = brain.fetch_alphas(need, concurrency=args.metric_concurrency)
+        for row in results:
+            aid = row.get("alpha_id")
+            if not aid or row.get("alpha"):
+                continue
+            alpha = fetched.get(str(aid)) or {}
+            if alpha.get("_error"):
+                row["message"] = (row.get("message") or "") + f" 指标拉取失败：{alpha['_error']}"
+                continue
+            ok, msgs = brain.gate_report(alpha)
+            row.update({"alpha": alpha, "gate_ok": ok, "gate_msgs": msgs})
 
     # 先落盘再打印：打印环节若抛异常，成果不至于丢失。
-    out_path = Path(args.out) if Path(args.out).is_absolute() else (SKILL_DIR / args.out)
+    out_path = Path(args.out).expanduser().resolve()
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(
         json.dumps(
             [
@@ -361,10 +462,40 @@ def main() -> int:
         encoding="utf-8",
     )
     print(f"结果已写入 {out_path}")
+    if jsonl_path:
+        print(f"增量记录已追加 {jsonl_path}（重跑同一变体文件会命中缓存，不重复烧额度）")
 
     print("\n=== 结果 ===")
     print_table(results)
-    print(f"\n剩余额度: {brain.remaining_simulations}（reset in {brain.rate_limit.get('reset')}s）")
+
+    # ---- 额度对账：一天 5000 条，必须清楚这一轮花了多少、还剩多少、多久能跑完 ----
+    launched = int(getattr(brain, "sims_launched", 0)) or max(0, len(fresh))
+    rate = (launched / elapsed * 60) if elapsed > 0 else 0.0
+    print(
+        f"\n本轮提交 {launched} 条仿真（失败 {failed} 条；命中缓存 {len(cached)} 条，"
+        f"预算截断 {skipped_by_target} 条），用时 {elapsed / 60:.1f} 分钟，"
+        f"观测吞吐 {rate:.1f} 条/分钟"
+    )
+    remaining = brain.remaining_simulations
+    print(f"剩余额度: {remaining}（reset in {brain.rate_limit.get('reset')}s）")
+    reqs = int(getattr(brain, "requests_made", 0))
+    if elapsed > 0 and reqs:
+        rpm = reqs / elapsed * 60
+        flag = "⚠️ 已超 30/分钟（平台请求闸门），调低 --concurrency 或调大轮询间隔" if rpm > 30 else "✅ 在 30/分钟以内"
+        print(f"HTTP 请求 {reqs} 次（{rpm:.0f} 次/分钟）{flag}")
+    if remaining:
+        # 单波批次的总耗时 ≈ 一整批跑完的时间；用它推算**稳态**吞吐（并发打满时）
+        wave_time = elapsed / waves if elapsed > 0 else 0.0
+        steady = (concurrency * batch_size / wave_time * 60) if wave_time > 0 else rate
+        print(
+            f"稳态吞吐估算：每批约 {wave_time / 60:.1f} 分钟 → 并发 {concurrency} 时 "
+            f"≈ {steady:.0f} 条/分钟；跑完剩余 {remaining} 条约需 {remaining / max(steady, 0.01):.0f} 分钟"
+        )
+        if steady * 60 * 8 < remaining:
+            print(
+                "  ⚠️ 按当前并发 8 小时内跑不完剩余额度 —— 把 --concurrency 提到 8，"
+                "或按 SKILL.md §8.6 拆成多轮并行会话。"
+            )
 
     if args.submit:
         winners = [r for r in results if r.get("gate_ok") and r.get("alpha_id")]
@@ -380,6 +511,8 @@ def main() -> int:
             print(f"  {r['alpha_id']}: {outcome}")
             time.sleep(3)
 
+    if jsonl_fh:
+        jsonl_fh.close()
     return 0
 
 

@@ -5,6 +5,13 @@
 
   可提交的冷门字段 = dateCreated 年龄够长（LOW_DURATION ≥ 500 天）× alphaCount 低
 
+  ⚠️ **`alphaCount == 0` 不是筛选门槛（2026-12-05 定型）**：它是「仿真不计入每日
+  5000 次额度」的省钱手段，不是信号质量判据。把池子限死在零字段上会砍掉一个数量级
+  的候选，且零字段池系统性偏向最新上架的数据集（EUR 781 个零字段中 543 个是
+  2026-03 才入库的），实测 655 个零字段全量扫描只有 4 个能过门槛。
+  **额度充裕时请用 `--mode broad`**：不卡年龄与 αCount，唯一硬阻断是 > 5000。
+  默认的 bluesea 仍是「额度将尽时」的优选模式，不是唯一模式。
+
   为什么不能一味追「刚上线」：2026-11-13 实测，analyst15 的新字段
   `ebg_sector_18mo_marketcap_percent` 只有 50 天可回测历史，ATOM 单腿
   Sharpe 2.05 / Fitness 2.22 / Margin 65.5‱ 全部达标，提交时仍被
@@ -255,6 +262,9 @@ def filter_fields(
       bluesea  — 冷门优先：可提交年龄 × 低 αCount（按 onboard 天升序 + αCount 升序）
       vf       — VF 兜底：经典数据集内的冷字段（先经典内新冷，再非经典新冷）
       cold     — 旧式冷门：纯 alphaCount 升序（仅当快照无 dateCreated 数据时用）
+      broad    — 宽口径（2026-12-05）：不设年龄上限、不要求低 αCount，只在
+                 `alphaCount > 5000` 时阻断；按 coverage 优先排序。
+                 「零 alphaCount」只是省额度手段，不是字段质量判据，额度充裕时用这个。
 
     `min_age` 是所有 mode 共用的提交底线（默认 500 天，对应 LOW_DURATION）。
     """
@@ -296,6 +306,14 @@ def filter_fields(
             uc = f.get("userCount", 0) or 0
             if ac > 200 or uc == 0:
                 continue
+        elif mode == "broad":
+            # 宽口径模式（2026-12-05 新增）：**唯一硬阻断是 alphaCount > 5000**。
+            # 不设字段年龄上限、不把 alphaCount==0 当门槛——「零 alphaCount」只是
+            # 「仿真不计入每日 5000 次额度」的省钱手段，不是信号质量判据。
+            # 额度充裕时用这个模式，避免搜索空间被压缩到「最新上架的少数数据集」。
+            ac = f.get("alphaCount", 0) or 0
+            if ac > 5000:
+                continue
 
         result.append(f)
 
@@ -304,6 +322,11 @@ def filter_fields(
         result.sort(key=lambda f: _bluesea_sort_key(f, now))
     elif mode == "vf":
         result.sort(key=lambda f: _vf_fallback_sort_key(f, now))
+    elif mode == "broad":
+        # 宽口径：覆盖度优先，其次拥挤度——不做「越冷越好」的排序，
+        # 因为冷门既不保证有预测力，也不是必须满足的条件。
+        result.sort(key=lambda f: (-(f.get("coverage", 0) or 0),
+                                   f.get("alphaCount", 0) or 0))
     else:
         result.sort(key=lambda f: _old_cold_sort_key(f, now))
 
@@ -472,9 +495,10 @@ def main() -> int:
     ap.add_argument("--top", type=int, default=12, help="每维度输出字段数")
     ap.add_argument(
         "--mode",
-        choices=("bluesea", "vf", "cold"),
+        choices=("bluesea", "vf", "cold", "broad"),
         default="bluesea",
-        help="bluesea=可提交年龄×低αCount（默认）；vf=VF 经典兜底；cold=旧式冷门",
+        help="bluesea=可提交年龄×低αCount（默认）；vf=VF 经典兜底；cold=旧式冷门；"
+             "broad=宽口径（不卡年龄/αCount，仅阻断 αCount>5000，额度充裕时用）",
     )
     ap.add_argument(
         "--days", type=int, default=BLUESEA_DAYS_MAX,
@@ -623,6 +647,7 @@ def main() -> int:
         "bluesea": f"🌊 可提交冷门（{args.min_age}–{args.days} 天 + αCount < {args.max_alpha}）",
         "vf": "📀 VF 经典兜底",
         "cold": "❄️ 旧式冷门备用",
+        "broad": "🔭 宽口径（不卡年龄/αCount，仅阻断 αCount > 5000）",
     }[args.mode]
 
     print(f"=== 字段推荐 ({args.region.upper()}/{args.universe.upper()} delay={args.delay}) ===")

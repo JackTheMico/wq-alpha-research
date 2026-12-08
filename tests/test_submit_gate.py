@@ -369,14 +369,14 @@ class TestRunManyGrouping:
                 for i, p in enumerate(payloads)
             ]
 
-        brain._run_batch = fake_run_batch  # type: ignore[method-assign]
+        brain._run_chunk = fake_run_batch  # type: ignore[method-assign]
         payloads = [
             build_payload("rank(close)", region="AMR"),
             build_payload("rank(close)", region="EUR"),
             build_payload("rank(close)", region="AMR"),
             build_payload("rank(close)", region="ASI"),
         ]
-        results = brain.run_many(payloads, verbose=False)
+        results = brain.run_many(payloads, verbose=False, concurrency=1)
 
         # 不再整批失败，而是分成 3 组（AMR×2 / EUR×1 / ASI×1）
         assert len(batches) == 3
@@ -395,10 +395,10 @@ class TestRunManyGrouping:
 
             return [SimulationResult("s", "COMPLETE", alpha_id="a", payload=p) for p in payloads]
 
-        brain._run_batch = fake_run_batch  # type: ignore[method-assign]
+        brain._run_chunk = fake_run_batch  # type: ignore[method-assign]
         payloads = [build_payload("rank(close)", universe=u, decay=d)
                     for u, d in (("TOP3000", 4), ("TOP1200", 6))]
-        brain.run_many(payloads)
+        brain.run_many(payloads, concurrency=1)
         assert calls == [2]
 
 

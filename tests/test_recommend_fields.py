@@ -201,6 +201,41 @@ class TestFilterFields:
         assert "mature_cold_1" in ids  # analyst4 在 VF 内
         assert "mature_cold_2" in ids  # predictive_starmine 不在 VF 但通过闸门
 
+    def test_broad_mode_keeps_mid_crowded_fields(self):
+        """broad 模式（2026-12-05）：唯一硬阻断是 alphaCount > 5000。
+
+        背景：`alphaCount == 0` 只是「仿真不计入每日 5000 次额度」的省钱手段，
+        不是字段质量判据。把池子限死在零字段会把搜索空间压缩到最新上架的数据集，
+        因此额度充裕时应改用本模式。
+        """
+        fields = self._make_mix()
+        ids = {f["id"] for f in filter_fields(fields, mode="broad")}
+        # 通用闸门仍然生效
+        assert "bad_mapping" not in ids
+        assert "vec_field" not in ids
+        assert "low_cov" not in ids
+        assert "rank_score" not in ids
+        # new_hot（αCount 800）在 bluesea 下被排除，broad 下必须保留
+        assert "new_hot" in ids
+        # 零字段当然也保留
+        assert "mature_cold_1" in ids
+        # 唯一硬阻断：αCount > 5000
+        assert "old_hot" not in ids
+
+    def test_broad_mode_ignores_zero_alpha_requirement(self):
+        """broad 与 bluesea 的差集应当正好是「αCount 介于阈值上限与 5000 之间」的字段。"""
+        f = [
+            _field("zero", alphaCount=0, coverage=0.9, dateCreated=_recent_days(800)),
+            _field("mid", alphaCount=300, coverage=0.9, dateCreated=_recent_days(800)),
+            _field("hot", alphaCount=9000, coverage=0.9, dateCreated=_recent_days(800)),
+        ]
+        blue = {x["id"] for x in filter_fields(f, mode="bluesea")}
+        broad = {x["id"] for x in filter_fields(f, mode="broad")}
+        assert blue == {"zero"}
+        assert broad == {"zero", "mid"}
+        # broad 排序按 coverage 优先、其次拥挤度
+        assert [x["id"] for x in filter_fields(f, mode="broad")][0] in {"zero", "mid"}
+
     def test_no_datecreated_falls_back(self):
         """无 dateCreated 的旧快照 → bluesea 模式几乎过不了，vf/cold 还行"""
         fields = [

@@ -74,6 +74,9 @@ STAGE2 = {
     "group_rank", "group_neutralize", "group_zscore", "group_scale",
     "group_normalize", "group_mean", "group_median", "group_sum",
     "group_max", "group_min", "group_std_dev", "group_count",
+    # bucket 是**截面离散化**（常作 group_* 的分组标签），不是组合算子。
+    # 放在四阶会误报「层次倒置」，因为它几乎总是出现在 group_neutralize 的第二个参数里。
+    "bucket",
 }
 
 # 三阶：条件交易（门控）
@@ -83,7 +86,7 @@ STAGE3 = {"trade_when"}
 STAGE4 = {
     "hump", "hump_decay", "vector_neut", "vector_proj", "regression_neut",
     "ts_target_tvr", "ts_target_tvr_decay", "ts_target_tvr_hump",
-    "bucket", "clamp", "keep", "filter",
+    "clamp", "keep", "filter",
 }
 
 STAGE_NAMES = {0: "零阶/预处理", 1: "一阶/时序", 2: "二阶/截面", 3: "三阶/门控", 4: "四阶/组合"}

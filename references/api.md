@@ -262,11 +262,43 @@ for child_id in parent.children:
 2. 报 `The simulation requires more resources than are available` 时，减小批内数量重试。
 3. 每个子仿真都会计入当日额度——多仿真不省额度，只省你等的时间。
 
-`brain.run_many(payloads, batch_size=8)` 已封装切片与串行，直接用即可。
+`brain.run_many(payloads, batch_size=10, concurrency=4)` 已封装**切片 + 并发 + 自动分组**，直接用即可。
 **它会按上面那 5 项自动分组**：跨 region / 跨 delay 的 payload 混在一个 list 里也不会整批失败
 （实测跨 region 混排会让整轮研究脚本在提交阶段 1 秒内死掉，白等一次），返回顺序与入参严格一致。
 `universe` / `neutralization` / `decay` / `truncation` 同批可以不同 —— 所以一次多仿真就能扫完
 "同区域 × 多宇宙 × 多 decay" 的参数网格。
+
+#### 7.4.1 并发批次（2026-12 新增，吞吐量从 10 条在飞提到 40–80 条）
+
+旧实现把"顾问可同时跑 8 个多仿真"读成"保守串行"，在飞仿真数恒为 10，
+**一天跑不完 5000 额度**。现在的模型是：
+
+```
+payload 池 → 按 5 项不变项分组 → 切成 ≤10 条的小批 → concurrency 个小批同时在飞
+```
+
+| 参数 | 含义 | 建议 |
+|---|---|---|
+| `batch_size` | 一次 `POST /simulations` 的条数（2..10） | 固定 **10** |
+| `concurrency` | 同时在飞的小批数量（1..8） | 默认 **4**（40 条在飞）；白天打满用 **8**（80 条） |
+
+实现要点（改代码时别退回旧写法）：
+
+- **每个工作线程独享 `requests.Session`**（`BrainSession._http()` 走 thread-local），
+  因为 `Session` 不是线程安全的；
+- 父任务返回的 `children` 用 `wait_many()` **并发轮询**，不再逐个 `wait()`
+  （逐个等会把尾部延迟放大 10 倍）；
+- 单批报 `requires more resources than are available` 时，`_run_chunk` 自动**对半拆分重试**，
+  不需要人工降批；
+- 拉指标用 `fetch_alphas(ids, concurrency=8)` 并发 GET —— 旧实现是串行，
+  5000 条要额外花半小时。
+
+```python
+results = brain.run_many(payloads, batch_size=10, concurrency=4, verbose=True)
+alphas  = brain.fetch_alphas([r.alpha_id for r in results], concurrency=8)
+```
+
+一个批次的失败不会拖垮整轮：`run_many` 会把该批的每条都填成 `status=ERROR` 并在 message 里留原因。
 
 ### 7.5 每日额度与限流
 
@@ -284,6 +316,8 @@ X-Ratelimit-Reset: 3393        # 距离重置的秒数
 - 同一表达在不同日期重跑也计数，但 alpha 只出现在首次模拟那天 → 别用 Alphas 页面的 Today 计数估算额度。
 - 额度耗尽后要等到次日（EST 时区）重置。脚本里用 `brain.remaining_simulations` 做前置守卫。
 - `429` 读 `Retry-After` 退避；`BrainSession.request` 已内置 3 次重试。
+- **额度不累积、不结转，当天不用完就是纯损失。** 5000 条按 §7.4.1 的并发配置
+  约 4–8 小时可跑满，详见 SKILL.md §8.6「额度纪律」。
 
 ### 7.6 记录集（recordsets）
 
@@ -385,7 +419,7 @@ POST#1 起 201→200 交替、POST#11 后 `Retry-After` 变 `None`、一直到 P
 ```python
 from wq_api import SimulationCache
 cache = SimulationCache("simulation_cache.jsonl")
-results = brain.run_cached(payloads, cache, batch_size=8)
+results = brain.run_cached(payloads, cache, batch_size=10, concurrency=4)
 ```
 
 用 LLM/模板批量生成表达式时，这一步能省掉大量重复额度——**同一表达式换个权重往往是"新" payload，但同一份配置重复跑毫无意义**。

@@ -58,8 +58,14 @@ python scripts/recommend_fields.py --region <region> --universe <universe>
 2. 每个信号字段必须能写出一句话经济学解释（`simulate_batch.py --field-rationale` 强制校验）
 3. 仿真前 `simulate_batch.py` 会自动检查字段拥挤度，高 alphaCount 字段会被拒绝
 4. 模板 A–G 中的示例字段仅演示语法，**直接使用会撞 PROD_CORRELATION**
+5. **禁止把 `alphaCount == 0` 当成筛选门槛。** 零拥挤只是「仿真不计入每日 5000 次额度」的
+   省钱手段，**不是信号质量判据，也不是 alpha 来源**。把池子限死在零字段上会砍掉一个数量级的
+   候选（EUR/TOPCS1600 零字段 773 个，放宽到 `≤80` 后仅分析师估计值一类就从十几个扩到 62 个），
+   而且已验证的唯一 Sharpe 引擎用掉之后本身就变成非零字段。
+   **唯一硬阻断是 `alphaCount > 5000`**；0–500 属于正常可用区间，100–500 尤其不要跳过。
+   额度充裕（≥3000）时不做任何零字段过滤；只有额度接近耗尽时才把零字段作为**优先级**（而非门槛）使用。
 
-详见 §4.2「低拥挤字段优先策略」。
+详见 §4.2「低拥挤字段优先策略」与 `references/templates-core.md` §4.2.1。
 
 ---
 
@@ -82,11 +88,46 @@ python scripts/recommend_fields.py --region <region> --universe <universe>
 
 ---
 
+## ⚠️ 硬性声明 ④：每天 5000 次仿真额度，必须跑满（不是"能跑多少跑多少"）
+
+**提交额度是稀缺的（1 条/天），仿真额度是廉价且每日清零的（5000 条/天）。两者必须分开对待。**
+
+**默认行为（无需用户再提醒）**：
+
+1. **不许手写变体铺量**。任何超过 20 条的挖掘，一律用 `scripts/gen_matrix.py` 展开
+   「原子腿 × 骨架 × 参数轴」，再交给 `simulate_batch.py` 跑。
+2. **不许串行跑大批**。`--batch-size 10 --concurrency 4` 是默认值（在飞 40 条）；
+   白天打满可用 `--concurrency 8`（在飞 80 条）。传 `--concurrency 1` 只用于排障。
+3. **每轮以"额度预算"组织，而不是以"变体数量"组织**。开工先读
+   `brain.remaining_simulations`，用 `--target` / `--min-quota` 把当天额度切成
+   300–800 条一轮的批次，跑到接近 0 为止。
+4. **报告口径**：500 条结果只报「过闸门的」+「按 Fitness 排序前 10」，
+   不要把原始指标全表贴给用户。
+
+**为什么这条要单独立法**：2026-12 之前的实际利用率不到 10%（每轮 20–40 条、
+串行跑完就收工）。额度不累积、不结转，**留着就是纯损失**；
+而"怕烧额度所以少跑"是彻头彻尾的误解 —— 真正的风险是撞 `PROD_CORRELATION`，
+那要用 `GET /alphas/{id}/correlations/prod` 预筛，不是靠少跑。
+
+**零字段免额度是「加速器」，不是「搜索空间本身」**：只跑零字段确实能在额度不变的前提下无限铺量，
+但那等于把探索范围压缩到「最新上架的少数数据集」。正确用法是**两者并行**：
+- 先用零字段池打底铺量（免费，随便试）；
+- 一旦零字段池的边际收益掉下来（例如连续两轮最高 Sharpe 都不到门槛的 60%），
+  **立刻切到 `alphaCount ≤ 500` 的常规池**吃额度，而且要吃满。
+- 判断标准是「上轮最好结果 / 门槛」，不是「额度还剩多少」。
+
+完整吞吐算术、日程模板、分诊口径见 **§8.6**。
+
+---
+
 ## 0. 路由表（先看这里）
 
 | 你要做什么 | 去哪 |
 |---|---|
 | **开工第一步：确认主题与倍率** | `python scripts/preflight.py --themes` → 本文件 §8.5 |
+| **一次铺出几百条变体（跑满额度必用）** | `python scripts/gen_matrix.py --plan plan.json --budget 600` → 本文件 §8.6 |
+| **把 5000 次/天的额度跑满** | 本文件 §8.6（吞吐算术 / 日程 / 分诊口径） |
+| **批量跑仿真（并发 + 额度预算 + 增量落盘）** | `python scripts/simulate_batch.py --file v.json --concurrency 4 --target 600 --jsonl run.jsonl` |
 | **在主题内挖 ATOM / 选骨架 / 压相关** | 本文件 §8.5 |
 | **判一条表达式的阶数、查跨阶污染** | `python scripts/stage_check.py "<expr>"` → 本文件 §13 |
 | **该不该上三阶 / 该删哪一层** | 本文件 §13.4 |
@@ -126,6 +167,12 @@ python scripts/recommend_fields.py --region <region> --universe <universe>
   │         ├── 分析师 ──→ group_rank + ts_rank, INDUSTRY/SUBINDUSTRY, decay=0–4
   │         ├── 技术 ────→ 高 decay(10–30) 或混合基本面降低换手
   │         └── 情绪 ────→ nanHandling=ON, 小窗口谨慎
+  ├── Step 1: 【铺量】写 plan → 一次展开几百条变体（零额度，§8.6）
+  │         python scripts/gen_matrix.py --plan plan.json --budget 600 --out v.json
+  ├── Step 2: 【跑满】并发 4 批 × 10 条 = 40 条在飞（§8.6）
+  │         python scripts/simulate_batch.py --file v.json --field-rationale-file v.rationale.json \
+  │             --quick --concurrency 4 --batch-size 10 --target 600 --jsonl run.jsonl
+  ├── Step 3: 【分诊】只看 SubU 比值 ≥0.532 / Fitness / TO，其余不看（§8.6.5）
   ├── 提交被拒 ──→ 看判定书
   │    ├── PROD_CORRELATION FAIL ──→ **换族混腿**（§8.4：扫全字段 → 单腿 FULL 排序
   │    │                               → 正交族权重 25%→35% sweep → 双筛 → 依次提交）
@@ -647,16 +694,142 @@ python scripts/preflight.py --themes
 python scripts/recommend_fields.py --theme
 # 3. 查账本，别重烧已关闭的族（零额度）
 python scripts/redflag.py <dataset> ; python scripts/redflag.py --region EUR --open
-# 4. 骨架对照扫描：同字段 × 5–7 个骨架 × QUICK（EUR 约 2–4 分钟/条，GLB/TOP3000 约 8 分钟/条）
-#    并发上限 2 条（5 条会报 Your simulation probably took too much resource）
-# 5. 幸存骨架 × 字段横评：一次 6–8 条 QUICK，看 2Y 与 TO
-# 6. 计算与 ACTIVE 的本地日收益相关（pnl_series + aligned_corr）；本地 ≤0.61 才进下一步
+# 4. 【铺量】写 plan → 一次展开几百条变体（零额度，纯本地）
+python scripts/gen_matrix.py --plan plan.json --budget 600 --out v.json
+# 5. 【跑满】并发 4 批 × 10 条 = 40 条在飞，本轮最多烧 600 条
+#    ⚠️ 必须显式写 --nan-handling OFF：脚本默认是 ON，而 ON 会吃掉约 0.5–0.6 Sharpe
+python scripts/simulate_batch.py --file v.json --field-rationale-file v.rationale.json \
+    --quick --nan-handling OFF --concurrency 4 --batch-size 10 --target 600 --jsonl run.jsonl
+# 6. 【分诊】只看三道：SubU 比值 ≥0.532、Fitness、TO；别做全量深读（见 §8.6）
 # 7. FULL 定稿（EUR 通常 1 条足够；GLB 必须 FULL 才能看子区），再逐条提交
 python scripts/submit_one.py <alpha_id> --no-quality --do-submit
 ```
 
 **成本纪律**：QUICK 只用来排序，绝不能提交（`Cannot submit QUICK mode alphas`）；
 FULL 只用来定稿；提交只在用户显式授权后做（文首声明 ③）。
+
+**字段池纪律**：第 2 步 `recommend_fields.py` 的输出是「`alphaCount ≤ 500` 的低拥挤池」，
+**不要自己再加 `alphaCount == 0` 的过滤**（文首声明 ② 规则 5）。只有额度接近耗尽、
+想把剩余额度用来"零成本试探"时，才切到零字段池；那属于策略选择，不属于字段筛选标准。
+
+---
+
+## 8.6 额度纪律：每天 5000 次，跑满才算完成（2026-12 定稿）
+
+**这一节是硬要求，不是建议。** 账号每日额度 5000 次（EST 日界 = 北京 13:00 重置），
+2026-12 之前的实际利用率不到 10% —— 每轮手写 20–40 条、串行跑完就收工，
+一天累计几百条。**瓶颈从来不是平台，是"手写变体"和"串行批次"。**
+
+### 8.6.1 吞吐算术（先把上限算清楚）
+
+| 项 | 值 | 来源 |
+|---|---|---|
+| 每日仿真额度 | **5000** | `X-Ratelimit-Limit`（`brain.remaining_simulations`） |
+| 单个多仿真 | 最多 10 个 alpha | 官文档 multi-alpha-simulation |
+| 同时进行的多仿真 | **最多 8 个** | 同上。旧注释"保守串行"是错误理解 |
+| 在飞上限 | **80 条** | 8 × 10 |
+| **单批 10 条耗时** | **1.6–4.0 分钟**（波动 2.5×，2026-12-03 EUR QUICK 实测） | 校准实验 |
+| **实测吞吐（并发 4）** | **10–25 条/分钟** | 同上 |
+| **跑完 5000 条** | **并发 4 约 3.5–8 小时；并发 8 约 2–4 小时** | —— |
+
+⇒ **一天跑完 5000 是可行的，但要把并发当默认、并且接受耗时波动。**
+纯串行（在飞 10）约 2.5–6 条/分钟，需要 14–30 小时 —— 注定跑不完，
+这就是过去额度"永远用不掉"的物理原因。
+
+**另一个必须知道的闸门**：平台除了 5000 条仿真额度，还有 **30 次/分钟的 HTTP 请求上限**
+（`X-RateLimit-Limit-Minute: 30`）。所以**不能**靠"把所有未完成仿真每轮全量轮询"来提速 ——
+一批 10 条 × 每 5 秒一轮 = 120 次/分钟，直接撞死。`wait_many` 已改为
+**代表性轮询 + 一次性扇出**：只盯第一个 child 等终态，它完成后把剩余 child 并发 GET 一遍。
+请求量从 O(轮数 × 条数) 降到 O(轮数 + 条数)，实测 12 条规模下总请求 92 次（23 次/分钟）。
+**改这块代码时不要退回全量轮询。**
+
+### 8.6.2 三个必须同时成立的杠杆
+
+1. **铺量**：用 `gen_matrix.py` 把「原子腿 × 骨架 × 参数轴」展开。
+   一页 plan（4 条腿 × 4 骨架 × 若干轴）就是 400+ 条，写 plan 的成本和手写 20 条差不多。
+2. **并发**：`--concurrency 4`（实测 25 条/分钟，稳）～`8`（追求极限）。
+   `--batch-size` 一律用 10。脚本会自动把资源不足的批次对半拆开重试，不用手工降批。
+   每轮结束会打印 `HTTP 请求 N 次（M 次/分钟）`：**M 超过 30 就说明轮询在撞请求闸门，
+   要把 `--concurrency` 降回去**，否则时间全花在 429 退避上。
+3. **预算**：`--target N` 控制本轮烧多少、`--min-quota M` 留安全垫。
+   **不要一次 `--target 5000`** —— 中途断了会丢掉"跑到哪了"的信息；
+   用 300–800 一轮、`--jsonl` 增量落盘，重跑同一变体文件会命中 `--cache` 而**不重复烧额度**。
+
+### 8.6.3 推荐日程（把 5000 拆成可执行的轮次）
+
+| 阶段 | 动作 | 预算 |
+|---|---|---|
+| ① 侦察 | 新族/新骨架 × 窄轴，`--budget 60`，看有没有 TO 与 S | 60–120 |
+| ② 扩轴 | 幸存骨架 × 全字段 × decay/neutralization 轴，`--budget 600` | 600–800 × 2–3 轮 |
+| ③ 精修 | 头部 10% × 更细的轴（窗口、权重、分组粒度），`--budget 300` | 300 × 3–4 轮 |
+| ④ 归档 | 收尾前把没跑完的合法变体跑完，把剩余额度清零 | 剩余 |
+
+一条硬规则：**当天结束时，`remaining_simulations` 应该接近 0。** 额度不累积、不结转，
+留着就是纯损失。
+
+### 8.6.4 反模式（做过就是错的）
+
+- ❌ 手写 20 条表达式就开跑 —— 用 `gen_matrix.py`，手写只用于侦察阶段。
+- ❌ `--concurrency 1` 或默认串行跑大批 —— 500 条要跑 3 小时以上。
+- ❌ 一条一条 `--expr` 跑 —— 每次都要重新登录、过静态检查、串行等。
+- ❌ 跑完不做分诊就贴一堆指标给用户 —— 500 条结果请只报「过闸门的」和「按 F 排序的前 10」。
+- ❌ 因为"怕烧额度"而少跑 —— 额度每天清零，不跑才是浪费。
+  **该怕的是撞 `PROD_CORRELATION`**，而那靠 `GET /alphas/{id}/correlations/prod` 预筛解决，不靠少跑。
+- ❌ **把 `alphaCount == 0` 当筛选门槛，只跑零字段** —— 免费确实省钱，但会把搜索空间压缩到
+  「最新上架的少数数据集」，牺牲的是字段质量。EUR 实测：655 个零字段全量扫描，能过门槛的只有 4 个
+  字段；放宽到 `≤80` 后光分析师估计值一类就多出 48 个字段（9 个不同财务口径）。**免费是加速器，不是替代品。**
+- ❌ **不写 `--nan-handling OFF` 就跑批** —— 脚本默认 ON，实测把同一条 alpha 从 S 1.83 压到 1.19。
+  凡是"结果整体偏低、批量都没过线"的批次，先回头查这个参数，别急着换字段。
+
+### 8.6.5 分诊口径（500 条结果的唯一读法）
+
+跑完先按这三道排序，其余一律不看：
+
+1. **SubU 比值** = `LOW_SUB_UNIVERSE_SHARPE.value / LOW_SHARPE.value`，必须 ≥ **0.532**；
+2. **Fitness** ≥ 1.0（平台线），≥1.8 才算好；
+3. **Turnover** 落在 1%–70%，且越低越省成本。
+
+`gate_report` 全绿的候选**不等于可提交**：`PROD_CORRELATION` 要另查（§8.4 / §9）。
+
+### 8.6.6 怎么写 plan（决定铺量效率的唯一人工环节）
+
+`gen_matrix.py` 吃的是「原子腿 × 骨架 × 参数轴」，写 plan 的时间约等于手写 20 条表达式，
+但产出是 400–2000 条。对照检查这四条，plan 就算合格：
+
+```json
+{
+  "defaults": {"region": "EUR", "universe": "TOPCS1600", "delay": 1,
+                "neutralization": "SUBINDUSTRY", "truncation": 0.08},
+  "atoms": {
+    "CLV":  "(close - low) / (high - low + close * 0.0001)",
+    "ATAN": "fnd17_atanbvps",
+    "BANK": "bank_borrowings_total"
+  },
+  "blends": [{"name": "CLV_ATAN", "a": "CLV", "b": "ATAN",
+              "wa": [0.55, 0.65], "wb": [0.45, 0.35]}],
+  "skeletons": {
+    "N1": "group_neutralize(rank(group_mean({CLV}, 1, industry) - ts_mean({CLV}, {W})), {G})",
+    "N2": "group_neutralize(rank(ts_delta({CLV}, {W})), {G})"
+  },
+  "axes":          {"W": [3, 5, 10, 20], "G": ["country", "industry"]},
+  "settings_axes": {"decay": [0, 5, 10]},
+  "rationale":     {"fnd17_atanbvps": "每股有形账面价值，衡量净资产被低估的程度"}
+}
+```
+
+1. **原子腿 3–6 条**，全部来自 `recommend_fields.py` 的低拥挤池；`blends` 负责把
+   「主线腿 + 正交腿」的权重组合自动展开（这是压 `PROD_CORRELATION` 的主力手段）。
+2. **骨架 3–6 个**，每个骨架至少要跨一个 `ts_mean` 窗口轴 —— 窗口是最便宜的多样性来源。
+3. **`settings_axes` 只放 2 个轴**（`decay` + `neutralization`），再多就是浪费额度：
+   这两项对结果的影响远小于骨架与字段。
+4. **`rationale` 必须覆盖所有非价量字段**，否则静态检查会把整批拦下（脚本会提示）。
+
+**先侦察再铺量**：新族先用 `--budget 60` 跑一轮窄轴，确认这个族有 TO 与 S，
+再用全轴铺 600 条。反过来（先铺 600 条再看）会把额度烧在没有信号的族上。
+
+**缓存是免费续跑**：`--cache` 按 payload sha256 去重。同一份变体文件分两次跑、
+或昨天跑过今天又跑，命中缓存的部分**不消耗额度**。所以 `--target` 可以放心设小一点、
+多跑几轮，不用担心重复。
 
 ---
 
@@ -731,6 +904,7 @@ python scripts/preflight.py RREmY1Qe --json --skip-crowding
 - [ ] 已运行 `recommend_fields.py`，信号字段从低拥挤字段池中选取
 - [ ] 每个信号字段已写出一句话经济学解释（`--field-rationale`）
 - [ ] `simulate_batch.py` 静态检查通过（无高 alphaCount 字段、无 ACTIVE 池已用字段）
+- [ ] **仿真命令里显式写了 `--nan-handling OFF`**（脚本默认是 ON，会把 Sharpe 压低约 0.5–0.6）
 - [ ] 若套用模板：模板信号字段与用户给定字段**同一 dataset**（4.1.1 硬门槛）
 - [ ] `checks` 里没有 `OLD_SIMULATION = FAIL`（否则先重模拟；实测存货重跑 9/9 全灭）
 - [ ] `CONCENTRATED_WEIGHT` PASS（单股 < 10%），多空数量合理
@@ -822,6 +996,10 @@ python scripts/preflight.py RREmY1Qe --json --skip-crowding
 
 
 69. **"能修 CW 的字段太新、年龄够的字段修不了 CW"是选池问题，不是死锁：正确解法是换到「连续值且 ≥500 天」的整族**（2026-11-25 EUR）：`model39` 的 float 版 419 天（CW PASS 但 LOW_DURATION 拒）、`mdl39_d1_*` 1668 天（整数并列 CW FAIL）看似无解；但扫全字段后 `model77` QVM 族给出 `mdl77_qvm_eur_composite`——**连续值 + 1516 天 + ac 8 + cov 0.891**。上一轮判它"在 EUR 反向"（S −2.35）是没试取负：`rank(-x)` 与 `-rank(x)` 都得到 S 2.35 / 2Y 1.63 / CW PASS。混 `anl39_atanbvps` 0.5/0.5 后 FULL `xAlqRmAN` S 2.15 / F 2.00 / TO 7.3% / SubU 1.21/1.14 / Ladder 2.13 / corr 0.312 / 主题 ×2.0+×1.3 / 年龄 1516+1243 天，**preflight GO**。⇒ 遇到 §29 的死锁先做一次「连续型价值动量字段」全池筛选（本轮 298 候选），别急着等字段满 500 天。另注意：正 S 为负的价值族（Value Analyst / Valuation Rank / Earnings Valuation / rvm_pe_wt 等）在 EUR 普遍反向，取负是标配动作。见 ledger §30。
+
+70. **提交额度是稀缺品，仿真额度是消耗品 —— 两者必须分开管**：提交 1 条/天（声明 ③），仿真 5000 条/天且**当天清零不结转**。2026-12 之前的利用率不到 10%，等于每天扔掉 4500 条额度。"怕烧额度所以少跑"是彻头彻尾的误解：真正的风险是撞 `PROD_CORRELATION`，而那靠 `GET /alphas/{id}/correlations/prod` 预筛解决，不靠少跑。⇒ **默认行为是铺量 + 并发，把额度跑到接近 0**；手写 20 条就收工 = 浪费。见 §8.6。
+
+71. **吞吐靠两件事：并发批次 + 矩阵生成；而并发会被 30 次/分钟的请求闸门反噬**：平台允许同时 8 个多仿真（在飞 80 条），实测并发 4 时单批 10 条耗时 **1.6–4.0 分钟**、吞吐 **10–25 条/分钟**、跑完 5000 条约 3.5–8 小时。但除仿真额度外还有 `X-RateLimit-Limit-Minute: 30` 的请求上限，所以"每轮全量轮询所有未完成仿真"（10 条 × 5 秒 = 120 次/分钟）会把自己撞死；`wait_many` 用**代表性轮询 + 一次性扇出**把请求压到 O(轮数+条数)（实测 12 条规模 92 次 / 23 次/分钟）。⇒ 每轮结束要看脚本打印的「HTTP 请求 M 次/分钟」，M>30 就把 `--concurrency` 降回去。
 
 
 ---
@@ -1006,6 +1184,47 @@ $ python scripts/stage_check.py "group_rank(trade_when(volume>ts_mean(volume,20)
 不是无条件规则。对**行业性极强的字段**（借贷、做空拥挤、监管敏感行业），先跑一条
 `group_rank` 与一条 `rank` 的对照，再决定。
 
+#### 13.3.1 中性化的**分组**比「要不要中性化」更关键：用市值分桶打 `LOW_SUB_UNIVERSE_SHARPE`
+
+（2026-12-04，EUR/TOPCS1600 实测，一次探测就定案）
+
+`LOW_SUB_UNIVERSE_SHARPE` 是 EUR 最难的门槛，实测门槛值 = **0.532 × 本 alpha 的 Sharpe**。
+它衡量的是**小盘/子宇宙**里的表现，而几乎所有价量信号都带规模暴露 —— 于是
+「在全样本 Sharpe 很高、在子宇宙很差」，比值被死死压在 0.40–0.49。
+
+**解法不是换信号，是换中性化的分组变量**：把 `country` 换成**市值十分位桶**。
+
+```text
+CAP = bucket(rank(cap), range="0,1,0.1")
+# 原来：group_neutralize(rank(sig), country)                  → 比值 0.493
+# 改成：group_neutralize(rank(sig), CAP)                      → 比值 0.581
+```
+
+同一条信号 `(high-close)/range` 的对照（其余设置完全相同）：
+
+| 中性化分组 | Sharpe | SubU | **比值** |
+|---|---:|---:|---:|
+| `country` | 2.68 | 1.32 | 0.493 |
+| **`bucket(rank(cap), 10 档)`** | 2.27 | 1.32 | **0.581** |
+| `bucket(rank(cap), 5 档)` | 2.23 | 1.29 | 0.578 |
+| `bucket(rank(cap), 20 档)` | 2.29 | 1.35 | 0.590 |
+| `industry` 后 `cap 桶` | 2.27 | 1.30 | 0.573 |
+| `cap 桶` 外再套 `country` | 2.79 | 1.44 | 0.516（**反而变差**） |
+
+**三条要点：**
+
+1. **10/20 档差别很小**，5 档也够用；关键是从 `country` 换成 `cap` 桶这一步。
+2. **不要再在外面套一层 `country`** —— 实测会把 0.581 拉回 0.516。
+3. 同样的技巧**对压舱腿同样有效**：`rank(bookvalue_ps)` 用 `country` 中性化比值 0.736，
+   换成 `cap` 桶后 **0.924**（接近当年 `fnd17_atanbvps` 的 1.04）。
+   压舱腿比值高，合成后整体比值才拉得起来。
+
+**副作用与配套**：换成 cap 桶后**换手会明显上升**（本例 0.65），Fitness 被拖下去。
+`decay` 是最好用的补偿杠杆 —— 同一条信号 decay 5→10→20，换手 0.64→0.44→0.30，
+**比值同时从 0.58 升到 0.63→0.70**（因为比值随换手下降单调上升）。
+但 Sharpe 也会跟着掉（2.29→1.74→1.22），撞到 `LOW_SHARPE=1.58`。
+**甜区在 decay 10 附近，或改用 `ts_mean(sig,3)` + 压舱腿把换手压到 0.2 以下。**
+
 ### 13.4 该不该上三阶：三条判据
 
 论坛里三阶的采用是**分歧**的，不是共识：
@@ -1074,3 +1293,151 @@ $ python scripts/stage_check.py "group_rank(trade_when(volume>ts_mean(volume,20)
 75. **本地日相关对 PROD_CORRELATION 无预测力，低 αCount 也不是护身符（2026-11-29 EUR analyst39）**：`N1KO59b7` 双 `ts_delta` 组合（EPS 上修 150 日 + 有形账面 126 日）本地对 6 条 ACTIVE 的 max 日相关仅 **0.330**，字段 αCount 29/69，按「+0.086」应约 0.42；提交 56 次 POST 后判定书 **`PROD_CORRELATION 0.7431 / 0.7` FAIL**，缺口 +0.41。⇒ 原则 74 的「level→delta 压 prod」只对 mdl77 FCF 那条路径成立，analyst39 双 delta 无效；盈利-估值语义只要还在，prod 就按全局池判定。另：同一骨架的 4 条 FULL 候选彼此日相关 0.923–0.998，**改交另一条不是有效下一步**，必须换真正正交族或重做结构。一条 403 仍不消耗当日额度，但会占掉当日唯一提交窗口。
 
 76. **PROD_CORRELATION 的 `limit=0.7` 不是字面硬阈值，真实门槛 ≈0.74（2026-11-29 EUR 双案例）**：同一 analyst39 骨架，`N1KO59b7` 双 delta prod **0.7431 FAIL**，混入 25% `anl4_sadaf_fcf_mean` 的 `QPWQV88X` prod **0.7354 PASS ACTIVE**，两者仅差 0.0077。⇒ 判定书 checks 里 `PROD_CORRELATION limit=0.7` 恒定显示值，不能当作"必须 <0.7"的目标；0.735 已在安全区，避免为压到 <0.7 做多轮无效优化。另：alpha 转 ACTIVE 后 `is.checks` 会**移除** PROD/SELF_CORRELATION 项，真实值只在顶层 `is.prodCorrelation` / `is.selfCorrelation` 读取，复核时别再从 checks 找。
+
+77. **`IS_LADDER_SHARPE` 与 `LOW_2Y_SHARPE` 才是真墙，ratio 早就不是了（2026-12-04，252 FULL 实证）**：`STRICT_BLOCKING_CHECKS = {"IS_LADDER_SHARPE","LOW_2Y_SHARPE"}` 两项在 `gate_report` 里按 `WARNING→FAIL` 严格判，因为**提交时平台会把同样数值重判为 FAIL**。`IS_LADDER_SHARPE` 稳定在 **0.75~0.87 × 主 Sharpe**（主 1.75→梯 1.30；主 1.68→梯 1.25），而门槛是 1.58 ⇒ **主 Sharpe 必须做到 ≈2.0 梯子才自动过**；它不是一个能单独优化的指标，是 Sharpe 量的函数。`LOW_2Y_SHARPE`（门槛 1.58，模拟区间 2014-01-01~2023-12-31 故 2Y=2022–2023）则判死了整个 CLV 日内反转族：全样本 Sharpe 1.85 但近两年只有 0.71（衰减率 0.38），W10 整批 60 条全 FAIL 且与 Sharpe 高低无关。**选族时先算「2Y/全样本」衰减率，低于 0.6 的族直接放弃**，别在参数上挣扎。见 ledger §51。
+
+78. **纯基本面 alpha 的 `LOW_2Y_SHARPE` 返回 `None`（不可算）而非 FAIL，不构成阻塞——这是绕过「近两年有效性」墙的唯一结构性解法（2026-12-04）**：W11 换族诊断（17 族 × 2 decay）显示价量族普遍 2Y 有值且低（MOM12 0.42、VOLTR −0.11），而 `income/assets`（ROA）、`fnd23_roe`、`operating_income/assets`、`assets` 增速等基本面族的 2Y 全是 None。ROA 单腿即 **S 1.37 / ROB 1.01（PASS）**，只差 Sharpe +0.21。⇒ **当价量族被 2Y 判死时，立刻换基本面族，不要继续调价量参数**。（附：AGROW 资产增速、CAPXG 资本开支增速在 EUR 是**反向**的，与美股 investment factor 相反，不要照搬教材符号。）
+
+79. **`simulate_batch` 落盘的 `metrics` 是「仿真完成那一刻」的检查子集，判闸门必须用 `scripts/check_report.py` 从 `/alphas/{id}` 全量重取（2026-12-04）**：`metrics = (r["alpha"] or {}).get("is", {})`，之后 `/alphas/{id}` 会补算 `IS_LADDER_SHARPE` / `LOW_ROBUST_UNIVERSE_SHARPE` / `CLUSTER_TEST` 等项，且同一项在 `metrics` 里可能是 `None` 而实表有值——把「缺失」读成「0」会造成两轮完全反向的误判（本例先误判「全闸门通过」、后误判「2Y Sharpe 全为 0」）。`check_report.py` 并发拉取、折叠 blocking/pending、支持 `--csv`，是本项目判闸门的唯一口径。
+
+80. **`ACC = -(income - cashflow_op)/assets`（应计异象）是 EUR 性价比最高的一腿；`equity/cap`（BP）是最好用的 Sharpe 放大器（2026-12-04，W12+W13）**：ACC 单腿 **ratio 0.722**（项目历史最高之一，Sharpe 1.44、F 0.82），给足 ratio 余量后混 ROA 得 **S 1.75 / F 1.37 / ratio 0.537 / ROB 1.16**。再叠 `BP = equity/cap`——**它单腿 Sharpe 只有 0.18，但正交性极强**——三腿 40/30/30 直接到 **S 1.87 / ratio 0.615**，四腿加 GPA/CFOL/EBITDAA 可到 **S 1.94~1.96 / F 1.41~1.47 / ratio 0.59~0.60**。⇒ 找正交腿不要看单腿 Sharpe，要看「单腿很弱但混进来能抬 Sharpe」的**低相关腿**；BP 是典型。代数上 `ACC = CROA − ROA`（CROA=`cashflow_op/assets`），故「ROA+ACC」实质是现金口径 ROA，但两腿各自 rank 后再加权是非线性的，不会退化。
+
+81. **低换手基本面族用 `group_zscore` 替代 `rank` 是免费增益（2026-12-04）**：`group_neutralize(group_zscore(x, CAP), CAP)` 把 `CROA` 单腿从 F 1.30/ratio 0.520 提到 **F 1.47/ratio 0.632**，`CROA+BP 60/40` 提到 **ratio 0.672**，且 TO 仅从 0.025 升到 0.030（远低于 0.7 上限）。同一技巧在价量族上收益不明显，**是基本面低换手族专属**。
+
+82. **`decay` 是唯一被实测验证能压低 PROD_CORRELATION 的旋钮，但幅度温和（2026-12-04，三次提交实测）**：同一 C3 骨架（CROA+ACC+BP）只改 decay，提交判定为 `decay 20 → 0.7820 / 0.7835`、`decay 60 → 0.7583`、`decay 200 → 0.662`（**ACTIVE**）。即 decay 20→60 换 −0.024，60→200 再换 −0.096。机理：PROD 比的是日 PnL，长 decay 把 PnL 变成季度级慢漂移，脱离高频拥挤结构。对照无效手段：**往骨架加 10~20% 正交腿只降 0.0015**（`legY1Znx` 0.7835 → `kq8MM9Wz` 0.782，第 4 腿从 GPA 换成 RETEQ 完全没用）。⇒ 卡在 prod 时**先拉 decay，别换腿**；但要同时盯 ratio（长 decay 会压 SubU ratio，`d150` 已掉到 0.529 破线），所以要用 ratio 本身高（≥0.65）的骨架去承载长 decay —— `group_zscore` 版正好比 `rank` 版高 0.06~0.08。另：`truncation` 在 TOPCS1600 上是**非约束项**（1600 只票、持仓数百，单票权重远低于 4%），0.04 与 0.08 PnL 完全相同，别把它当自由度；平台 `neutralization` 倒是有效杠杆（SUBINDUSTRY 1.87 → INDUSTRY 1.76 → SECTOR 1.65 → MARKET 1.59 且 ROBUST 掉到 0.68 失败）。
+
+83. **拿到第一条 ACTIVE 之后，约束会从 PROD_CORRELATION 切换到 SELF_CORRELATION，且同族微调必然撞死（2026-12-04）**：`0mG2bWN2`（`0.5*zscore(CROA)+0.5*zscore(BP)`，decay 200，prod 0.662 / self 0.2471）转 ACTIVE 后，紧接着提交 `N1Kl1Wwe`（把 BP 换成 `fnd17_atanbvps/close`，ratio 0.741、其余全绿）被判 **SELF_CORRELATION = 0.7589 / 上限 0.7** 拒。⇒ 账面价值族内部互换（`equity/cap` ↔ `fnd17_atanbvps/close`）**不构成有效差异**，二者 PnL 高度同源。扩产时要同时拉开三条轴：**去掉与已命中 alpha 共享的经济维度**（本例须彻底不用账面价值）、**换平台中性化档位**（SUBINDUSTRY↔INDUSTRY↔SECTOR 改变持仓）、**换 decay 量级**。只调权重或 decay 小步移动都不够。见 ledger §53。
+
+84. **SELF 与 PROD 两个相关性都能在提交前读到真值，不用赌提交（2026-12-04，双端点均经真值校准）**：
+    **(a) SELF**：`GET /alphas/{id}/correlations/self` 返回 `{"schema":{"name":"selfCorrelation"}, "records":[[...]]}`，**records 是数组的数组，列序为**
+    ```
+    [alphaId, name(null), instrumentType, region, universe,
+     correlation, sharpe, returns, turnover, fitness, margin]
+    ```
+    **取 max(records[i][5]) 即提交时判定的 SELF_CORRELATION**。校准：`0mG2bWN2` 该端点算出 0.2471，与平台提交返回的 `SELF_CORRELATION = 0.2471` 完全一致。它是**逐条列表**，能直接读出「跟哪一条撞、撞多少」，可操作性高于 prod。
+    **(b) PROD**：`GET /alphas/{id}/correlations/prod` 响应顶层带 **`"max"`** 字段，**这个 max 就是提交判定的 PROD_CORRELATION 真值**：`vRYEgYMA` 端点 `max=0.7814`，平台判定 `PROD_CORRELATION=0.7814`，完全一致。
+    ⇒ **不要再用「直方图最高非空桶 n>0.7 有几个」来猜**。实测 `vRYEgYMA` 的 `n>0.7 = 2` 对应真值 **0.7814**（不是侥幸落在 0.70~0.74）。只要 `max ≥ 0.74` 就必然被拒，提交是纯浪费。
+    注意两点：(a) 首次响应可能只有 `schema` 骨架，`records`/`max` 为空时要继续轮询（`Retry-After` 5~10 秒，整轮回算 1~3 分钟），**不要因为 body 有内容就当数据到了**；(b) 端点会整体进入回算排队、长时间返回空 body（曾出现 9 分钟无响应），此时才退回「提交取真值」这一兜底。
+
+85. **字段名的免费获取通道：从自己的历史 alpha 反推 + 单字段直查（2026-12-04）**：`/data-sets` 端点极易被 **429** 锁死（持续数十分钟不恢复），`/data-fields` 列表接口翻页极慢。两条可用通道：
+    (a) **反推**：`GET /alphas/{id}` 读 `regular.code`，正则抽标识符并减去算子名，得到真实字段名。一次就拿到了 `anl39_xlcxspemtt` / `anl39_qtanbvps` / `anl4_sadaf_fcf_mean`。
+    (b) **直查**：`data_field(b, fid)` 判存在（404 = 不存在），`field_coverage(b, fid)` 给各 region 的 `coverage / alphaCount / userCount`，**21 个候选约 0 额度、几十秒**。
+    **`alphaCount` 与 `userCount` 是 PROD_CORRELATION 的先验指标**——个位数使用者的字段拥挤度必然远低于 `cashflow_op` 这种人手一个的字段，选字段时应把它作为第一筛选条件。
+    实测（EUR/TOPCS1600/d1）：`anl4_sadaf_ebit_mean` cov 0.962 / 13 alpha / 11 users；`anl39_qtanbvps` cov 0.917 / 70 / 59；`anl39_xlcxspemtt` cov 0.914 / 30 / 25；`anl4_sadaf_fcf_mean` cov 0.878 / **8 / 8**；`anl4_ebit_mean` 等 **EUR 无覆盖**。
+    **工程坑**：`BrainSession()` 之后必须显式 `b.authenticate()`，否则请求会静默挂死（外部表现为 `SIGTERM`/`Exit 137` 超时，极易误判成被限流）。
+
+86. **analyst 前瞻字段在 EUR 单独不具备 alpha 强度，冷门 ≠ 有效（2026-12-04，W27 31 条全灭）**：拿到 4 个极冷门的 analyst 字段后，做 level / ts_delta / 修正强度 / 前瞻盈利×有形价值 等 31 种组合（`group_zscore` + C5 分桶 + decay 20/100/200），**最高单腿 Sharpe 仅 0.80**（`anl4_sadaf_fcf_mean/assets`），多数落在 0.0~0.4，`anl4_sadaf_ebit_mean/assets` 甚至为 **−0.17**。全部死于 LOW_SHARPE。⇒ **「用户数少」只说明 prod 干净，不说明有 alpha**；分析师预测是低频率阶梯数据，`ts_backfill` 后经截面变换信息量很低。冷门字段只应作为**正交配重腿**（10~30%），不能当主腿。
+    另注意**前瞻盈利水平与回报负相关**（高 EBIT 预期 ⇒ 高估值 ⇒ 后续低回报），这既是价值效应的镜像，也意味着把 analyst level 直接当多头信号是方向性错误；真要利用它需要取负或做修正动量（`ts_delta`），但修正动量在 EUR 也只有 0.38~0.41。
+
+87. **`decay` 是 PROD 与 SELF 的「反向双向旋钮」，扩产时必须找交点而不是单调拉长（2026-12-04，W29+W30 实测）**：
+    同一 rank 版 C3 骨架，只改 decay，两个相关性往**相反方向**走：
+
+    | decay | SELF_CORRELATION | PROD_CORRELATION |
+    |---|---|---|
+    | 20 | **0.5585 / 0.6517**（`88GZZXJv` / `0mGLL5N6`） | ≈0.78（超 0.74） |
+    | 200 | **0.7061**（`gJrlEbVQ`） | ≈0.66 |
+    | 300 | **0.7082**（`MPgEoaNz`） | ≈0.65 |
+
+    机理：长 decay 把 PnL 平滑成季度级慢漂移，脱离生产池的高频拥挤结构（prod 降）；
+    但同时让它与**同样用长 decay 的自家赢家**更像（self 升）。已 ACTIVE 的 `0mG2bWN2` 正是 decay 200，
+    所以「拉长 decay」在加仓阶段是**自伤**。
+    ⇒ 正确姿势是**联合求解**：目标区间 ≈ decay 100~140（self 预计 0.66~0.70、prod 预计 0.68~0.72）。
+    判断顺序固定为：先看 IS 全绿 → 再跑 self 预筛（原则 84）→ 再查 prod 直方图 → 最后才提交。
+    三个门槛里 **self 是最容易被忽略、也最容易被 decay 悄悄推破的那个**。
+
+88. **`IS_LADDER` 的高低是骨架属性，选骨架时就该定下来（2026-12-04）**：同一批 43 条 FCF 变体 ladder value 集中在 0.99~1.17，而 C3 族 26 条集中在 **2.34~2.55**；`value` 与主 Sharpe 无关（S 1.67 的 `0mG2bWN2` value 2.27，S 1.72 的 `d59MAp8E` 只有 1.17）。⇒ **先挑 ladder value 高的骨架，再谈调参**。目前实测高 ladder 骨架：C3 全族（`0.40·rank(CROA)+0.30·rank(ACC)+0.30·rank(BP)`）及其稀有腿变体。
+    另外 **`group_zscore` 会显著压低 ladder**（FCF 族从 rank 的 2.7+ 掉到 1.0~1.2），所以「zscore 提 ratio」与「rank 保 ladder」是硬 trade-off，不能同一骨架两全。
+
+89. **`EUR/D1/TOPCS1600` 的有效维度只有「现金流盈利 × 账面价值」，且被 self 锁死为只能出 1 条（2026-12-04，约 400 FULL 探尽）**：连续把七个方向跑到底，全部撞墙，记录如下以免重复投入：
+
+    | 方向 | 实测上限 | 死因 |
+    |---|---|---|
+    | 盈利口径替换（ROA/GPA/EBITDA/RETEQ/应计正向） | Sharpe 1.40 | 换掉 `cashflow_op` 就失去唯一 Sharpe 引擎 |
+    | 截面→时序（`ts_zscore`/`ts_rank`） | Sharpe 0.93 | ratio 冲到 1.14 但 alpha 归零 |
+    | analyst 前瞻字段（4 个冷门字段 31 变体） | Sharpe 0.80 | 季度阶梯数据，信息量极低 |
+    | 杠杆/周转/存货/留存/成长（7 字段 27 变体） | Sharpe **1.09** | EUR 上"质量因子"几乎没有 alpha |
+    | FCF1A 修 ratio | ratio 0.581 可行 | 但 zscore 把 ladder 打到 1.0~1.2（rank 版 ratio 死锁 0.469） |
+    | `truncation` | — | **0.02 与 0.08 结果完全相同**，持仓极分散，全是非约束项 |
+    | `SECTOR` 中性化 | Sharpe 1.47 | 破 1.58 |
+
+    两条关键反直觉事实：
+    - **rank 版 C3 的 prod 是常数 0.78**（82 条实测仅 0.7679~0.7965），权重/decay/稀有腿/cap 桶/中性化全都调不动。
+    - **zscore 不是 prod 的解，反而更糟**：zscore 版 C3 prod **0.8849**。`0mG2bWN2` 的 0.662 来自「只有两腿 + decay 200」，不是来自 zscore —— 从此反推「zscore 降 prod」是**幸存者偏差**。加 `ACC` 是 prod 暴涨的直接原因（两腿 0.662 → 三腿 0.88）。
+
+    ⇒ 该主题下不要再指望第二条基本面 alpha。要扩产请**换 universe**（拥挤度与 self 基准都会重置），或转去精修已有 ACTIVE（提 margin/稳健性）而不是求数量。
+
+90. **★★ 换 universe 是突破 self 锁死的最有效手段，且 `EUR/TOP2500` 是唯一可用的第二战场（2026-12-04，14 次模拟 + 1 次提交即命中第 3 条 ACTIVE）**：把同一个骨架 `0.5·wz(CROA)+0.5·wz(BP)` 原样投到 5 个 EUR 宇宙，结果断崖分化：
+
+    | universe | Sharpe | ratio | 判定 |
+    |---|---|---|---|
+    | **TOP2500** | **1.87** | **0.551** | **全绿 → ACTIVE** |
+    | TOP1200 | 0.85 | 0.694 | SHARPE/FITNESS/IS_LADDER 全灭 |
+    | TOP800 | 0.72 | 0.208 | 全灭 |
+    | TOP400 | 0.47 | 0.000 | 全灭 |
+    | TOP500 | — | — | 仿真 400：`Universe TOP500 is not available for EQUITY/EUR` |
+
+    三条关键结论：
+
+    **(a) EUR 的宇宙全集只有 6 个**：TOP2500 / TOP1200 / TOP800 / TOP400 / TOP500 / TOPCS1600，全部 d0+d1（实际只用 d1）。`/simulations/settings` 是 **404**，唯一可靠枚举法是读任一字段的 `/data-fields/{id}` → `data[]` 里 `region=="EUR"` 的条目。注意 **coverage 里出现 ≠ 可仿真**，TOP500 就是典型反例，以 400 报错为准。
+
+    **(b) 基本面截面因子在小池子里会失效**：TOP1200 就掉到 0.85、TOP400 只剩 0.47。机理是 zscore 分组后组内同类公司太少，信号被噪声淹没。这**推翻了「低 alphaCount = 蓝海」的直觉**——在 EUR 基本面族上恰好相反，池子越大越有 alpha（同时越拥挤）。所以换宇宙时不要贪冷门，要用 TOP2500 这种宽池。
+
+    **(c) `LOW_2Y_SHARPE` / `LOW_ROBUST_UNIVERSE_SHARPE` 不是 universe 属性，而是「算得出才出现」**（2026-12-04 修正，勿再误读为换宇宙红利）：TOP2500 上的低换手基本面族（TO 0.03）确实不出现这两项、`S2Y` 显示 nan；但**同一宇宙、同 delay、同中性化下的价量族（TO 0.21~0.32）照样出现 2Y 检查且照样 FAIL**（`p_rank_CLV` S2Y 1.37/1.58、`p_CLV_d20` S2Y 0.49）。机制是 2Y 子样本 Sharpe 需要足够的持仓变化量才能算出来——基本面因子持仓几乎不动，统计量不足，平台直接不出这一项。
+    ⇒ 正确表述是「**低换手率本身就绕开了 2Y 墙**」，而不是「某个宇宙没有 2Y 墙」。这条区别很关键：选低换手因子比挑宇宙更本质。附带证据：U6 价量族在 TOP2500 上 margin 仅 0.0003~0.0011、TO 0.21~0.32，即使 Sharpe 达标也贴着交易成本。
+    另外 `MATCHES_PYRAMID` 在 TOP2500 上仍 PASS，**金字塔 ×1.1/×1.3 乘数照拿**，只失去 TOPCS1600 的 ×2.0 主题分。
+
+    **(d) 换 universe 只解决「能不能产出第一条」，不解决「能不能产出第二条」**：TOP2500 上拿到 kq8wZWKP 后，三次加仓尝试全部撞 self——`omPbLqN5`（cap10 三腿，SUBINDUSTRY）SELF **0.884**、`KPVomaGx`（同结构，INDUSTRY）SELF **0.851**，limit 均为 0.7。**中性化只降 0.033，救不回来**。根因是所有变体共享 `cashflow_op` 主腿，而它是 EUR 全宇宙唯一的 Sharpe 引擎（非 CROA 单腿最高只有 ROA 1.23，最好组合 `nC_ROA_BP` 1.59 且 SubU+Ladder 双失败）。
+
+    **(e) 换 universe 会重排有效因子集，旧宇宙的排名不可直接搬运**：`return_equity/assets` 在 TOPCS1600 有 S 2.04，在 TOP2500 只有 **1.47**；`PFCF` 从 1.31 略升、`EBITDA` 1.55 持平。反过来 `cap 10 档分桶` 在 TOP2500 上优于 5 档（S 2.00 vs 1.87），而 TOPCS1600 上 5/10/20 档几乎等价。**中性化同理**：TOP2500 上 INDUSTRY 同时提升 Sharpe/Fitness/SubU 三项（cap10 三腿 S 2.00→2.05、F 1.45→1.55、ratio 0.595→0.639），而 TOPCS1600 上 INDUSTRY 是掉 Sharpe 的（1.87→1.76）。⇒ 换宇宙后**必须重新标定因子与中性化，不能照搬**。
+
+    两个必须记住的操作差异：
+    - **PROD 门槛确认是 ≈0.74 而非 0.7**：`kq8wZWKP` 以 prod **0.7409** 被判 ACTIVE，而 0.7814 / 0.7835 / 0.8849 全被拒。目标区间写 `< 0.74`，不要为压到 0.70 做无效迭代。
+    - **TOP2500 上不能用长 decay**（与 TOPCS1600 相反）：decay 20 → ratio 0.551 过，decay 200 → ratio 0.491 破线。因为不缺 2Y 关卡、不需要长 decay 换稳健性，而长 decay 直接压 ratio。**可用窗口约 15~60**。
+
+    另：alpha 转 ACTIVE 后 `is.prodCorrelation` 与 `is.selfCorrelation` 会被填成**同一个值**（本例都是 0.7409），从顶层字段无法区分二者，要分开知道必须看提交当时的判定书。
+
+91. **★ 不要把 `alphaCount == 0` 当筛选门槛 —— 它只是省额度手段（2026-12-05 定型，推翻本项目 2026-11/12 的主流做法）**：平台确实规定「只用 `Alphas = 0` 数据字段的仿真不计入每日 5000 次额度」，但据此把字段池限死在零字段上会付三项代价：
+    **(a) 样本砍掉一个数量级**。EUR/TOPCS1600 零字段 773 个；放宽到 `alphaCount ≤ 80` 后，仅「分析师估计值」一类就从十来个扩到 **62 个字段**，覆盖 eps / ebitda / ptp / grossincome / capex / cff / sales / ptpr / epsr 共 **9 个财务口径**。这正是打破「EUR 只有一个信号引擎」的必要前提 —— 而单一引擎意味着所有候选彼此相关性 ≈0.8，实际只能提交 1–2 条。
+    **(b) 零字段池系统性偏向新上架数据集**。781 个零字段中 543 个是 2026-03 才入库的，历史长度与覆盖度都偏薄。实测 655 个零字段全量扫描，过门槛的只有 4 个字段（全是 `anl4_..._netprofit(a)_mean/median`）。
+    **(c) 自相矛盾**。唯一验证有效的引擎在被自己用过一次之后 `alphaCount` 就 ≥1，继续按「必须为 0」筛会把自己刚验证过的字段排除掉。
+    ⇒ **口径**：`alphaCount` 是**风险分级**（0–100 首选 / 100–500 正常可用 / 500–5000 慎用 / >5000 阻断），**唯一硬阻断是 >5000**。额度 ≥3000 时不做任何零字段过滤；零字段只作为「额度将尽时继续试探」的**优先级**，不是准入条件。同一逻辑的另一面见原则 58（冷门是准入条件不是 alpha 来源）与原则 70/75（低 αCount 也不是 PROD 免死金牌）。
+
+92. **★★ `nanHandling` 是 Sharpe 的隐藏开关，默认值就是错的那个（2026-12-05 定位，影响面覆盖此前全部扫描）**：`scripts/wq_api.py` 的 `DEFAULT_SETTINGS["nanHandling"] = "ON"`，`simulate_batch.py` 不显式传 `--nan-handling OFF` 就全走 ON。实测同表达式、同 region/universe/neutralization/decay/delay，仅此一项不同：
+    | alpha | nanHandling | Sharpe | Fitness |
+    |---|---|---|---|
+    | `blxwoxMN` | **OFF** | **1.83** | 1.34 |
+    | `9qGNXkeo`（同代码重跑） | **ON** | 1.19 | 0.67 |
+
+    即 **ON 吃掉约 0.5–0.6 Sharpe**。机理：稀疏字段（分析师估计、低频基本面）有大量 NaN，`ON` 把它们填充成参与排序的值，等于把「无预期覆盖」的股票塞进了分组 zscore，污染横截面。
+    影响面：凡是含大量 NaN 的字段族（analyst / 低频基本面 / 事件类），ON 下的结果**不可与前批直接并表**；覆盖率接近 1 的计数类字段影响很小（同批 `analyst_count_*` 在 ON/OFF 下差异不足 0.05）。
+    ⇒ **规则**：(a) 所有挖掘批一律显式写 `--nan-handling OFF`，不依赖默认值；(b) 看到「整批都偏低、几乎全灭」先查这个参数再换字段；(c) 中途改过该参数的批次必须重扫，不能混着比。
+    另附一条工程坑：`simulate_batch.py` 的 `--jsonl` 与 `--cache` **只在整轮 `run_many` 结束后一次性写入**（`write_jsonl` 位于其后），所以运行中查看文件必然是空的 —— 这**不代表进程崩了**。确实丢失本地结果时，用「按表达式从 `/users/self/alphas` 反查 alpha_id + 直读 `GET /alphas/{id}`」回捞即可，**不要重跑烧额度**。
+
+93. **★★ 卡 `PROD_CORRELATION` 时，唯一有效的手段是「加一条极冷门腿」，不是调权重/窗口/decay（2026-12-05 首次提交实战定型）**：把 S/F/margin/TO 调到极致的候选（`58r8mvoN`：S 2.38 / F 2.06 / margin 30‱ / 全部 IS 检查 PASS）提交时仍被判 `PROD_CORRELATION = 0.7626 / limit 0.7` 拒绝。同日系统性实测：
+    **(a) prod 随腿数单调下降——这是最可靠的结构性规律**：
+    | 结构 | alpha | prod max |
+    |---|---|---|
+    | 单腿分析师 | `A1e1037g` | **0.8673** |
+    | 单腿回购 | `2r9rmKEZ` | **0.8355** |
+    | 双腿（分析师+回购） | `JjojoqAE` | 0.7913 |
+    | 三腿（+形态） | `58r8mvoN` | 0.7626 |
+
+    每加一条**真正正交**的腿降 0.03–0.07。注意「正交」= 不同数据集 + 不同经济含义：在 C3 骨架内部换同族字段（如 BP↔atanbvps、GPA↔RETEQ）只降 0.0015（原则 82 已证），完全无效。
+    **(b) 第四腿要按 `userCount` 挑，越冷门越强**（原则 85 的 `userCount` 先验在此得到验证）：`anl4_sadaf_capex_mean`（EUR **1 个用户**）与 `anl4_sadaf_cff_mean`（**2 个用户**）各 0.13 权重、取负号，把三腿的 0.7512 压到 **0.6756**，降幅 0.076——**超过 decay 0→400 的全部效果（0.044）且无副作用**。
+    **(c) 反直觉：权重不是杠杆，冷门度才是。** cff 权重 0.15→0.22 时 prod 反而从 0.7005 微升到 0.7050。不要再靠加权重。
+    **(d) `decay` 是双向代价旋钮，单靠它过不了 prod。** decay 0→400 降 prod 0.044，但同时：TO 5.8%→1.3%（逼近 `LOW_TURNOVER` 的 1% 下限）、Ret 9.4%→8.6%、**DD 5.5%→10.2%（反超 Ret）**、F 2.01→1.73。机理是低换手族 `F = S·√(Ret/max(TO,0.125))` 在 TO<12.5% 时分母恒为 0.125，F 只能靠 Ret 撑，而长 decay 恰好在削 Ret。**结论：decay 只用于最后 0.02 以内的微调，主力杠杆留给冷门腿。**
+    **(e) 提交前必跑预筛**：`GET /alphas/{id}/correlations/prod` 顶层 `max` 与判定书数值完全一致（0.7626 对 0.7626），零额度、1~3 分钟出值。`max ≥ 0.74` 必然被拒，不要拿提交去试。
+    **配套脚本**：`.workbuddy/tmp/d1204/probe_prod.py`（批量预筛 prod）、`probe_self.py`（self 逐条列表，取 `max(records[i][5])`）。
+    **成果**：按此规律做出的 `d5Ykpbdw`（三腿 + capex/cff 双冷门腿、decay 0）一次提交即 **ACTIVE**：S 2.04 / F 1.73 / TO 8.1% / DD 7.4%<Ret 9.0% / margin 22.3‱ / LADDER 2.28 / **prod 0.6756 / self 0.4239**。同族 `qMO98xnO` prod 0.6860 留作下一轮备选（但 self 会撞）。
+
+94. **★★ FULL 定稿必须在变体 settings 里显式写 `"simulationMode": "FULL"`（2026-12-08 踩坑，浪费 3 轮额度）**：`simulate_batch.py` 不会帮用户把 QUICK 翻成 FULL。若变体是从 QUICK 结果复制出来的，`settings.simulationMode=QUICK` 会被原样提交，**命令行不加 `--quick` 也无效**——返回的仍是 QUICK，检查表只有 7 项，缺 `PROD_CORRELATION` / `SELF_CORRELATION` / `MATCHES_THEMES` / `IS_LADDER_SHARPE` / `CLUSTER_TEST` / `POOL_ORTHOGONAL`，会让人误以为"没有 FAIL 就能提交"。
+    ⇒ **判定法**：跑完先看 `payload.settings.simulationMode` 必须是 `FULL`，且 `metrics.checks` 长度 FULL≈17 / QUICK=7；不满足就别读指标，先修变体文件再跑。另注意 FULL 与 QUICK 是新 alpha_id（不是同一次仿真换视图），不要拿 QUICK 的 id 去提交。
+
+95. **★ AMR 只有 TOP600 一个 universe，且 d0/d1 是两套几乎不重叠的字段世界（2026-12-08）**：`/data-fields` 列表端点被 429 锁死时，用 `wq_api.field_coverage(b, fid)` **单字段**端点取 `data[]` 并集即可枚举（与 §40 枚举 EUR 宇宙同款方法，已实测有效）。7 个探针结论：AMR universe 全集只有 **TOP600**（delay 0/1），与 §14 记录一致。字段按 delay 严格分层：`model26` / `price_to_mean_earnings` / `anl69 4wk` 只有 d1；`close` / `volume` / `cap` / `returns` 才同时有 d0。d0 用基本面字段直接 `unknown variable`（不是 universe 不可用），换成 PV 字段则仿真正常 COMPLETE。
+    ⇒ 换 universe 在 AMR 内物理不可行；d0 虽可当"准换宇宙"，但必须弃 `AMR/D1 Theme ×2.0` 且只能用 PV 字段，性价比低。第 5 条不要从 AMR 换宇宙入手。
+
+96. **★ 主题必须实时查，不要凭账本记忆（2026-12-08）**：`preflight --themes` 当时只有 `AMR/D1 ×2`、`AMR/D1/MODEL ×1.6`、`ASI/D1 ×1(WARNING)`；**EUR 无任何有效主题**，FULL 检查表 `MATCHES_THEMES=None` 也印证。换 EUR 拿不到主题倍率，这是硬事实；旧记录里 EUR 主题（TOPCS1600 ×2）在 12-06 已结束。
+
+97. **★★ EUR/TOP2500 的第二引擎与新的死锁（2026-12-08，S27–S29 共 76 条）**：避开被 `kq8wZWKP` 占用的 `cashflow_op` 后，`mdl26_smahistory_revisions`（cov 0.99 / ac 54）与 `mdl26_smahistory_recommendations`（cov 0.98 / ac 19）是账本 §58 从未测过的 **StarMine 修正/推荐历史**，与 14 条 EUR ACTIVE 的本地 self 只有 **0.36–0.58**（远低于 0.70），确实破除了 self 锁死——这是 AMR 四轮都没做到的。
+    但混高 SubU 稳定腿（`anl39_atanbvps` / `bank_borrowings_total`）后撞上新墙：SubU 可修到 PASS（0.81/0.78），但 **S 与 `IS_LADDER_SHARPE` 无交点**——w48 时 S 1.55 / ladder 1.47，w60 时 S 1.29 / ladder 1.55；`CLUSTER_TEST` / `POOL_ORTHOGONAL` 全程不达标。
+    ⇒ **TOP2500 第一条易、加仓难**：死法从 self 变成质量检查，不是调权重能解的。若要追第 5 条，应换 region（USA/GLB/ASI）而不是在 TOP2500 上继续 sweep。

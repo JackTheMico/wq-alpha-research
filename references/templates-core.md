@@ -244,17 +244,44 @@ ts_mean(-signed_power(ts_entropy(vec_sum(brk1_conviction_flag), 144), 0.618), 12
 
 #### 4.2.1 字段拥挤度分层
 
+> **⚠️ 不要死守 `alphaCount == 0`（2026-12-05 修正，优先级最高的一条）**
+>
+> `alphaCount == 0` 是**省钱手段**（平台规定「只用 `Alphas = 0` 数据字段的仿真不计入每日 5000 次额度」），
+> **不是选字段的逻辑，更不是 alpha 来源**。把它当门槛会犯三个错：
+>
+> 1. **样本被砍掉一个数量级**：EUR/TOPCS1600 零字段 773 个，放宽到 `alphaCount ≤ 80` 后仅
+>    「分析师估计值」一类就有 62 个字段（原来只有十来个），覆盖 eps / ebitda / ptp / grossincome /
+>    capex / cff / sales / ptpr / epsr 等 **9 个不同财务口径**——这才是打破「只有一个信号引擎」的
+>    必要前提。
+> 2. **零字段池高度偏向「新上架数据集」**：EUR 的 781 个零字段里 543 个是 2026-03 才入库的，
+>    历史长度与覆盖度都偏薄；实测 655 个零字段全量扫描，能过门槛的只有 4 个字段。
+> 3. **已验证有效的引擎本身就不是零字段**：唯一的 Sharpe 引擎
+>    `anl4_fs_detail_estimates_advanced_af_nd_netprofit_mean` 在用掉之后 `alphaCount` 已 ≥1，
+>    继续按「必须为 0」筛只会把自己用过的字段排除掉。
+>
+> **正确口径**：把 `alphaCount` 当**风险分级**（见下表），并按 §8.6 的额度预算决定是否优先用零字段。
+> 额度充裕时（每日 5000 次，不结转），**没有任何理由为了省额度而牺牲字段质量**。
+
 | 层级 | alphaCount | 用法 |
 |------|-----------|------|
-| 🟢 首选 | 0–100 | 优先填入模板信号槽位 |
-| 🟡 回退 | 100–500 | 首选不足时使用 |
-| 🔴 饱和 | > 500 | 仅作分母/分组基准，不作主信号 |
+| 🟢 首选 | 0–100 | 优先填入模板信号槽位（与「省额度」正好重合，但这是巧合） |
+| 🟡 可用 | 100–500 | **正常使用**，不要因为是三位数就跳过 |
+| 🟠 慎用 | 500–5000 | 可作主信号，但提交前预期 `PROD_CORRELATION` 偏高 |
+| 🔴 阻断 | > 5000 | 仅作分母/分组基准，不作主信号 |
+
+**分层是风险提示，不是准入门槛**：唯一硬阻断是 `alphaCount > 5000`。
+`alphaCount` 低的字段照样会因为语义撞车被 PROD/SELF 拒（SKILL §10 原则 70、75 已有两次实证），
+所以「冷门」既不是免死金牌，也不是必须满足的条件。
 
 #### 4.2.2 三道筛选闸门（`recommend_fields.py` 自动执行）
 
-1. **拥挤度**：`alphaCount ≤ 500`
+1. **拥挤度**：`alphaCount ≤ 500` —— **这就是闸门本身，不要再额外叠一层 `== 0`**
 2. **数据可靠性**：`coverage ≥ 0.7` 且 `type == MATRIX`
 3. **经济学可解释性**：AI 必须为每个信号字段写出一句话经济学解释
+
+**「只看零字段」是一种可选模式，不是默认模式**：它只用于「额度已经接近耗尽、但仍想继续探索」的场景。
+用法是在闸门 1 之后手动加一层 `alphaCount == 0` 的过滤（或调用时传 `--free-only` 之类的开关），
+**而不是把闸门 1 改写成 `== 0`**。开工时额度若 ≥ 3000，直接按 `≤ 500` 正常筛。
 
 **粗筛排除**：
 - 衍生信号字段：id/description 含 `rank`/`percentile`/`score`/`signal`/`factor`/`zscore`/`normalized`/`standardized`/`decay`/`neutralized`/`adjusted`
@@ -300,11 +327,30 @@ ts_mean(-signed_power(ts_entropy(vec_sum(brk1_conviction_flag), 144), 0.618), 12
 
 | 因子类型 | Decay | Neutralization | Truncation | nanHandling | 预期 TO |
 |----------|-------|----------------|------------|-------------|---------|
-| 基本面质量 | 0 | SUBINDUSTRY | 0.08 | ON | 2–8% |
-| 分析师预期 | 0–4 | INDUSTRY/SUBINDUSTRY | 0.08 | ON | 9–16% |
+| 基本面质量 | 0 | SUBINDUSTRY | 0.08 | **OFF** | 2–8% |
+| 分析师预期 | 0–4 | INDUSTRY/SUBINDUSTRY | 0.08 | **OFF** | 9–16% |
 | 技术反转 | 10–30 | INDUSTRY | 0.08 | OFF | 15–35% |
-| 混合因子 | 4–20 | INDUSTRY/SUBINDUSTRY | 0.08 | ON | 10–20% |
-| 情绪 | 4–10 | INDUSTRY | 0.05–0.08 | ON | 8–30% |
+| 混合因子 | 4–20 | INDUSTRY/SUBINDUSTRY | 0.08 | **OFF** | 10–20% |
+| 情绪 | 4–10 | INDUSTRY | 0.05–0.08 | **OFF** | 8–30% |
+
+> ⚠️ **`nanHandling` 默认应写 `OFF`，这是本项目最容易踩的隐性坑（2026-12-05 定位）**
+>
+> `scripts/wq_api.py` 的 `DEFAULT_SETTINGS["nanHandling"] = "ON"`，`simulate_batch.py`
+> **不显式传 `--nan-handling OFF` 就全部走 ON**。而实测同表达式、同 region/universe/
+> neutralization/decay/delay，仅此一项不同：
+>
+> | alpha | nanHandling | Sharpe | Fitness |
+> |---|---|---|---|
+> | `blxwoxMN` | **OFF** | **1.83** | 1.34 |
+> | `9qGNXkeo`（同代码重跑） | **ON** | 1.19 | 0.67 |
+>
+> 即 **ON 会吃掉约 0.5–0.6 Sharpe**。影响最大的是含大量 NaN 的稀疏字段（分析师估计、
+> 低频基本面），对覆盖率接近 1 的计数类字段影响很小。
+>
+> **规则**：
+> 1. 所有挖掘批次一律显式写 `--nan-handling OFF`，不依赖默认值。
+> 2. 只有做过 A/B 对照、确认 ON 更好时才用 ON；**不要因为「ON 听起来更安全」而选它**。
+> 3. 同一批扫描中途改过 `nanHandling` 时，结果**不可与前批直接并表比较**，必须重扫。
 
 ### 4.4 少数股东损益族（`fnd6_miisa`）：可用性与已验证结构（2026-11-05）
 

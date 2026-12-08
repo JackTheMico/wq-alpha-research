@@ -96,7 +96,8 @@ wq-alpha-research/
 ├── scripts/
 │   ├── wq_api.py            # shared BRAIN client (auth, multi-sim, rate limits, recordsets)
 │   ├── preflight.py         # pre-submit gate: GO / NO-GO before burning a submit quota
-│   ├── simulate_batch.py    # batch simulate / optional submit, with dedup cache
+│   ├── simulate_batch.py    # batch simulate / optional submit, with dedup cache + concurrent batches
+│   ├── gen_matrix.py        # expand atoms x skeletons x axes into hundreds of variants (quota driver)
 │   ├── static_check.py      # pre-simulation checks: field crowding, rationale
 │   ├── recommend_fields.py  # low-crowding field recommendation
 │   ├── evolve_skill.py      # self-evolution: diff alphas, correlations, lesson snippets
@@ -186,10 +187,19 @@ POST, `X-Ratelimit-*` tracking, server-side `?status=` filtering, and date-align
 Batch simulate a variant file (dedup cache on by default, so identical configs never burn quota twice):
 
 ```bash
-python scripts/simulate_batch.py --file variants.json --batch-size 8
+# High-throughput: 4 batches x 10 alphas in flight, cap this run at 600 simulations
+python scripts/simulate_batch.py --file variants.json --concurrency 4 --target 600 --jsonl run.jsonl
 python scripts/simulate_batch.py --expr "group_rank(ts_rank(operating_income/equity,126),subindustry)"
 python scripts/simulate_batch.py --file variants.json --dry-run     # print payloads only
 python scripts/simulate_batch.py --file variants.json --submit      # submit gate-passing alphas
+```
+
+Expand a plan (atoms x skeletons x parameter axes) into hundreds of variants at once — this is the
+default way to spend the daily 5000-simulation quota:
+
+```bash
+python scripts/gen_matrix.py --plan plan.json --budget 600 --out variants.json
+python scripts/gen_matrix.py --plan plan.json --budget 600 --run --concurrency 4 --quick  # generate + run
 ```
 
 Preview skill evolution output without modifying files:
