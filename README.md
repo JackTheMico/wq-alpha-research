@@ -105,6 +105,7 @@ wq-alpha-research/
 │   ├── wq_forum.py          # consultant forum (Zendesk) reader: search / post / comments
 │   ├── validate_templates.py# batch-validate community template expressions (--dry-run)
 │   └── wq_*.py              # archived per-experiment variant runners
+├── plans/                   # reusable variant matrices (thousands of variants each, `--plan-dir`)
 ├── references/
 │   ├── empirical-log.md     # full experiment log (background, metrics, reasoning)
 │   ├── wq_usa_top3000_delay1_data_fields.csv
