@@ -5126,3 +5126,42 @@ QUAD S1.20/F0.85/TO2.7%、TRI_QVP S1.14/F0.80、TN_Q S1.13。20 个骨架一个�
 
 **当日提交**：0 条（用户指令：只挖不提交）。§96 的 1 条/天闸门未动。
 
+
+## §101 ★★★ 单腿侦察实测：8 条替换口径腿，4 过 4 死（2026-12-09，48 条仿真）
+
+按经验 121 的规则，把 `amr_m31_refine.plan.json` 里 8 条「替换口径」腿各单独跑
+3 个骨架（RAW / ts_mean5 / ts_mean60）× decay{0,2} = 48 条，3.0 分钟。通过线 **单腿 S ≥ 0.7**。
+
+| 腿 | 表达式 | 最好 S | F | TO | 判定 |
+|---|---|---:|---:|---:|---|
+| **MS2** | `-1 * mdl31_pricesales_prior_qtr` | **1.03** | 0.69 | 1.8% | ✅ PASS |
+| **MS3** | `-1 * mdl31_pricesales_prior_y` | **1.09** | 0.78 | 1.7% | ✅ PASS |
+| **CF2** | `mdl31_cf_chg_1_qtr` | **1.12** | 0.71 | 5.8% | ✅ PASS |
+| **PB1** | `-1 * market_to_book_ratio_prev_year` | **1.07** | 0.81 | 1.8% | ✅ PASS |
+| CF3 | `cashflow_factor_score_change_1fy` | **0.05** | 0.01 | 2.4% | ❌ FAIL |
+| AU2 | `mdl31_ass_tvr_prior_qtr` | 0.50 | 0.25 | 2.1% | ❌ FAIL |
+| AU3 | `asset_utilization_ratio_prev_year` | 0.43 | 0.19 | 1.7% | ❌ FAIL |
+| BP2 | `mdl31_bv_share_last_y` | 0.27 | 0.11 | 1.6% | ❌ FAIL |
+
+（对照：已验证的 MS1 / CF1 / AU1 / BP1 在 §98 的组合里贡献 S1.58–1.61。）
+
+**四条可执行结论**：
+
+1. **闭环解释了 §100 的 0 产出**：已跑 quality plan 的 24 条腿里，唯一与获胜组「看似重合」的就是
+   `cashflow_factor_score_change_1fy`（CF3），而它实测 **S = 0.05**。
+   ⇒ 那 4901 条不是"运气不好"，是**把 1280 倍放大乘在了一条 S=0.05 的腿上**。侦察 48 条就能提前发现。
+2. **AU 腿对口径极敏感**：`asset_utilization_ratio_trailing_4q`（滚动四季）是唯一有效口径；
+   换成 `mdl31_ass_tvr_prior_qtr` 0.50、`..._prev_year` 0.43，全部废掉。**AU 槽不要换口径。**
+3. **同名不同源可以天差地别**：同样是「每股账面价值」，`book_value_per_share_prev_year` 属获胜组，
+   而 model31 的 `mdl31_bv_share_last_y` 只有 **0.27**。⇒ **model31 派生字段并非原始字段的等价替代**，
+   经验 115 要加这条限定。
+4. **`market_to_book_ratio_prev_year` 单腿 S1.07 却只能给 0.10 权重**：它与市销率（MS 槽）共线，
+   同时用会在组合里互相抵消（§98 已踩过 MB×MS 共线）。同理 MS 槽虽然 3 个口径全过，
+   组合时也只能选其一，不能叠加。
+
+**据此重建 plan**：`plans/amr_m31_verified4.plan.json` —— 只用 8 条过关腿（MS1/2/3、CF1/2、AU1、BP1、PB1），
+槽位 `{MS}∈{MS1,MS2,MS3}`、`{CF}∈{CF1,CF2}`、`{AU}={AU1}`、`{BP}∈{BP1,PB1}`，
+9 个权重骨架 × W[10,30,60,120] × decay[0,2,4,8] × neut[INDUSTRY,SUBINDUSTRY]
+→ 展开 **3456 条**，**搜索空间 100% 落在有信号的腿上**。
+
+

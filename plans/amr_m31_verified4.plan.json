@@ -1,0 +1,53 @@
+{
+ "defaults": {
+  "region": "AMR",
+  "universe": "TOP600",
+  "delay": 1,
+  "neutralization": "INDUSTRY",
+  "truncation": 0.08
+ },
+ "atoms": {
+  "MS1": "-1 * market_to_sales_ratio_last_quarter",
+  "MS2": "-1 * mdl31_pricesales_prior_qtr",
+  "MS3": "-1 * mdl31_pricesales_prior_y",
+  "CF1": "cashflow_factor_score_change_1q",
+  "CF2": "mdl31_cf_chg_1_qtr",
+  "AU1": "asset_utilization_ratio_trailing_4q",
+  "BP1": "book_value_per_share_prev_year",
+  "PB1": "-1 * market_to_book_ratio_prev_year"
+ },
+ "slot_pools": {
+  "MS": ["MS1", "MS2", "MS3"],
+  "CF": ["CF1", "CF2"],
+  "AU": ["AU1"],
+  "BP": ["BP1", "PB1"]
+ },
+ "skeletons": {
+  "W40_35_15_10": "rank(0.40*rank(ts_backfill({MS},{W})) + 0.35*rank(ts_backfill({CF},{W})) + 0.15*rank(ts_backfill({AU},{W})) + 0.10*rank(ts_backfill({BP},{W})))",
+  "W40_30_20_10": "rank(0.40*rank(ts_backfill({MS},{W})) + 0.30*rank(ts_backfill({CF},{W})) + 0.20*rank(ts_backfill({AU},{W})) + 0.10*rank(ts_backfill({BP},{W})))",
+  "W35_40_15_10": "rank(0.35*rank(ts_backfill({MS},{W})) + 0.40*rank(ts_backfill({CF},{W})) + 0.15*rank(ts_backfill({AU},{W})) + 0.10*rank(ts_backfill({BP},{W})))",
+  "W40_30_15_15": "rank(0.40*rank(ts_backfill({MS},{W})) + 0.30*rank(ts_backfill({CF},{W})) + 0.15*rank(ts_backfill({AU},{W})) + 0.15*rank(ts_backfill({BP},{W})))",
+  "W45_30_15_10": "rank(0.45*rank(ts_backfill({MS},{W})) + 0.30*rank(ts_backfill({CF},{W})) + 0.15*rank(ts_backfill({AU},{W})) + 0.10*rank(ts_backfill({BP},{W})))",
+  "W50_25_15_10": "rank(0.50*rank(ts_backfill({MS},{W})) + 0.25*rank(ts_backfill({CF},{W})) + 0.15*rank(ts_backfill({AU},{W})) + 0.10*rank(ts_backfill({BP},{W})))",
+  "W25_ALLEQ": "rank(0.25*rank(ts_backfill({MS},{W})) + 0.25*rank(ts_backfill({CF},{W})) + 0.25*rank(ts_backfill({AU},{W})) + 0.25*rank(ts_backfill({BP},{W})))",
+  "W50_35_15": "rank(0.50*rank(ts_backfill({MS},{W})) + 0.35*rank(ts_backfill({CF},{W})) + 0.15*rank(ts_backfill({BP},{W})))",
+  "W40_30_30": "rank(0.40*rank(ts_backfill({MS},{W})) + 0.30*rank(ts_backfill({CF},{W})) + 0.30*rank(ts_backfill({BP},{W})))"
+ },
+ "axes": {
+  "W": [10, 30, 60, 120]
+ },
+ "settings_axes": {
+  "decay": [0, 2, 4, 8],
+  "neutralization": ["INDUSTRY", "SUBINDUSTRY"]
+ },
+ "rationale": {
+  "market_to_sales_ratio_last_quarter": "上季市销率，低市销率代表相对营收被低估（侦察 S1.61 主线腿）",
+  "mdl31_pricesales_prior_qtr": "上季市销率（model31 口径），单腿侦察 S1.03，与原始口径互为正交替代",
+  "mdl31_pricesales_prior_y": "上年市销率（model31 口径），单腿侦察 S1.09，年度锚噪声更低",
+  "cashflow_factor_score_change_1q": "季度现金流因子变化，现金创造力环比改善（侦察 S1.58 组主线腿）",
+  "mdl31_cf_chg_1_qtr": "上季现金流变化（model31 口径），单腿侦察 S1.12，最稳健的现金流腿",
+  "asset_utilization_ratio_trailing_4q": "滚动四季资产利用率，运营效率；替换口径 AU2/AU3 侦察仅 0.50/0.43，故只用该口径",
+  "book_value_per_share_prev_year": "上年每股账面价值，净资产支撑（侦察 S1.58 组主线腿）",
+  "market_to_book_ratio_prev_year": "上年市净率，低市净率经典价值因子；单腿 S1.07，与市销率部分共线故权重不超过 0.10"
+ }
+}
