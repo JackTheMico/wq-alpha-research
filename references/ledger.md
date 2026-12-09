@@ -4996,3 +4996,55 @@ S 1.34 / F 0.70 / TO 13.2% / Ret 3.6%
 **额度** 4509 → 4791（本轮消耗约 300）。
 
 **产物**：`active_snapshot.json` / `active_expr.json`（50 条 ACTIVE 全量表达式与族分布）、`usa_datasets.json`（286 个）、`ds_fields_usa.json`（含 1095 字段的修正广度库）、`s34a~s40_results.json`。
+
+---
+
+## §98 S41/S41D/S42：换数据集走单数据集 ×3 路线（2026-12-09，106 条仿真，未提交）
+
+**触发**：用户指出上一轮跑到 USA 是偏离主题（USA 无任何主题，倍率 ×1）。复核主题定义后确认目标区域只能是 AMR/D1 或 ASI/D1。
+
+**第一步先纠正一个长期误判**：核对 `j2o1vXZe` / `QPOE7wqr` 的 8 个字段，全部命中 model26 的 668 字段清单 ⇒ **现有 6 条 ACTIVE 全是单数据集 alpha**，×3.0 由此而来（而非此前认为的"跨数据集混腿"）。这同时解释了 SELF 死锁：同数据集内字段高度共线。⇒ 新路线 = **在 AMR 内换数据集**，而不是换骨架或换 region。
+
+**数据集选型**（`amr_datasets_all.json`，203 个里 182 个带 AMR/D1 主题标记）：
+按 `cov ≥ 0.9 + 字段 ≥100 + ac 中位数 0` 筛出 4 个，全部 MATRIX：
+
+| 数据集 | 字段 | cov | users | alphas | 结论 |
+|---|---:|---:|---:|---:|---|
+| **model31** 盈余质量 | 233 | 0.983 | 225 | 661 | **可用**，本轮全部成果来源 |
+| model28 结构信用风险 | 124 | 1.000 | 60 | 154 | 全灭（最高 S0.61，2Y 极低） |
+| continuation_score 形态延续 | 560 | 1.000 | 226 | 427 | 未深入（价格形态，TO 风险同 behavioral） |
+| pattern_scores 形态相似 | 504 | 1.000 | 227 | 192 | 同上 |
+| multifactor_return_pred 收益预测 | 669 | 0.825 | 202 | 613 | **全灭**，见下 |
+
+**四轮实验**：
+
+| 轮次 | 条数 | 内容 | 结论 |
+|---|---:|---|---|
+| S41A | 35 | 四数据集单因子筛 | model31 有信号（MS 1.16 / CF 1.12 / MB 2Y1.63）；model28 全灭；形态族最弱 |
+| S41B | 27 | model31 多腿组合 | 找到 F 首次破 1.0 的骨架（S1.41/F1.13/2Y1.60/TO4.0%） |
+| S41C | 27 | 权重/窗口/截断精调 | **零 FAIL 2 条**：H_3（S1.58/F1.27/2Y1.85）、D_AU2（S1.58/F1.25） |
+| S41D | 22 | 去 MB 后四腿精调 | **S 推到 1.61**（B_40351510：F1.29/2Y1.86/TO4.8%） |
+| S42A | 28 | multifactor_return_pred 预测族 | **全灭**，最高 S0.87 且 TO 27~99% |
+
+**最终候选（全部 FULL 零 FAIL + 主题 ×3.0 已确认 + 本地 SELF 安全，均未提交）**：
+
+| alpha | 骨架 | S | F | TO | 2Y | SubU | SELF |
+|---|---|---:|---:|---:|---:|---:|---:|
+| **`YP8QRb6o`** | MS.40 CF.35 AU.15 BPS.10 | **1.61** | **1.29** | 4.8% | 1.86 | 1.20 | **0.504** |
+| `akeo5bYv` | MS.40 CF.30 AU(3期均值).20 BPS.10 | 1.59 | 1.28 | 4.5% | 1.87 | 1.20 | 0.524 |
+| `wp3Ld77v` | MS.40 CF.30 AU.20 BPS.10 | 1.58 | 1.27 | 4.5% | 1.85 | 1.22 | 0.524 |
+| `88Vn0W0z` | MS.45 CF.35 AU.20 | 1.58 | 1.25 | 4.6% | 1.60 | 1.17 | 0.504 |
+
+推荐表达式（`YP8QRb6o`，AMR/TOP600/d1/INDUSTRY/trunc0.08/decay0）：
+```
+rank(0.400*-1*rank(ts_backfill(market_to_sales_ratio_last_quarter,60))
+   + 0.350*rank(ts_backfill(cashflow_factor_score_change_1q,60))
+   + 0.150*rank(ts_backfill(asset_utilization_ratio_trailing_4q,60))
+   + 0.100*rank(ts_backfill(book_value_per_share_prev_year,60)))
+```
+
+**FULL 检查表关键读数**：`MATCHES_THEMES=PASS`，`extra.themes = [AMR/D1 Theme ×3.0, AMR/D1/MODEL Pyramid ×1.6]`；`LOW_SUB_UNIVERSE_SHARPE` limit 为 **0.84**（不是早期记的 1.27）；`POOL_ORTHOGONAL` / 第二条 `MATCHES_THEMES` 为 WARNING，均因非 ASI region 触发 Power Pool 检查，与 AMR 主题无关。
+
+**脚本**：`ds_rank.py` / `ds_themed.py`（数据集按价值与拥挤度排序）、`field_meta.py` / `themes_val.py`（字段元数据与 themes 语义）、`verify_ds.py`（核实 ACTIVE 字段的数据集归属）、`amr_ds_struct.py` / `grp31.py`（字段语义分组）、`make_s41a~s41d.py` / `make_s42a.py`、`make_full_s41.py` / `make_full_s41d.py`、`tri_s42.py`（编号 tag 反查字段名）、`check_detail.py`（打印 MATCHES_THEMES 明细）。
+**产物**：`ds_fields_amr.json`（5 个数据集 2110 字段）、`s41a~s41d_results.json`、`s42a_results.json`、`full_s41/full_s41d_results.json`、`full_s41_all_corr.json`。
+**额度** 4791 → 4667。

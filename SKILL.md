@@ -1541,3 +1541,42 @@ CAP = bucket(rank(cap), range="0,1,0.1")
 
 112. **★ 近零拥挤数据集（uc<10）不等于有 alpha（2026-12-09，17 条实测）**
     `earnings_risk`（uc=9，事件波动率/IV 价差/预测财报涨跌幅）、`stock_cluster_dl`（uc=8，PCA 特征）、`fundamental67`（uc=32，盈余预测标签/类别概率）、`model41`（uc=1，CDS 模型）——**全部无信号**：最高的 `fnd67_coverage_days` 只有 0.55 且 `CONCENTRATED_WEIGHT` FAIL，事件波动率族 TO 50% 但 S 0.1~0.4，类别概率字段甚至出现 −17.4% 年化收益/反向。共同点是 **cov 只有 0.28~0.50**：覆盖率不足的低拥挤集，在 TOP3000 上做不出可分组的截面信号。⇒ 选料顺序应是 **cov ≥ 0.7 优先于 uc 低**。
+
+113. **★★★ ×3 倍率的真实条件被核实了：主题内 6 条 ACTIVE 全部是「单数据集」，且全在 model26（2026-12-09 核实，纠正此前误判）**
+    主题原文：`3X for Single Dataset Alphas that meet the theme requirements and use at least one underutilized datafield`。
+    此前误判为"跨数据集混腿"，实测核对 `j2o1vXZe` / `QPOE7wqr` 的 8 个字段名，**全部命中 model26 的 668 字段清单**——它们本来就是单数据集 alpha。这解释了两件事：
+    - 为什么能拿 ×3.0；
+    - 为什么 SELF 会封死：**同一数据集内的字段高度共线**，换个骨架仍在同一张相关矩阵里。
+    **判定 ×3 的零成本探针**：FULL 仿真的 `MATCHES_THEMES` 检查里 `extra.themes[].multiplier` 直接给出倍率（3.0 = 单数据集命中，2.0 = 跨数据集）。注意字段级 `themes` 数组标的是"该字段属于主题数据集"（309/314 字段都带），**不是 underutilized 标记**，别拿它做判定。
+
+114. **★★★ 要拿新主题 alpha，正确路径是「换数据集」而不是「换骨架」或「换 region」（2026-12-09，AMR 实测）**
+    SELF 共线的根源是数据集级字段相关，同数据集内无论怎么换骨架都逃不掉：AMR model26 跑到第 6 条后，剩余候选 SELF 全部 0.77~1.01。
+    换成 model31（盈余质量，233 字段、cov 0.983、ac=0 有 99 个）后，**SELF 立刻回落到 0.50~0.52**，且天然满足单数据集 ⇒ 稳定拿 ×3.0。
+    选料三条硬条件：**① cov ≥ 0.9**（覆盖不足做不出截面信号，见经验 112）；② **字段 ≥100 且 ac 中位数为 0**（有组合空间又低拥挤）；③ 数据集 `themes` 含目标主题。
+    注意：换 region（如去 USA）虽然也能降 SELF，但**主题倍率直接归零**（USA 无任何主题），等效收益打三折，属于下策。
+
+115. **★★ model31（盈余质量）是 AMR 上第二个可用的基本面族，且换手天然极低（2026-12-09，82 条实测）**
+    单腿裸信号（`rank(ts_backfill(f,60))`，AMR/TOP600/d1/INDUSTRY）：
+    | 腿 | 符号 | S | TO | 2Y |
+    |---|---|---:|---:|---:|
+    | `market_to_sales_ratio_last_quarter` 市销率 | −1 | **1.16** | 2.2% | 1.47 |
+    | `cashflow_factor_score_change_1q` 现金流分位季变 | +1 | **1.12** | 5.8% | 0.72 |
+    | `market_to_book_ratio_last_quarter` 市净率 | −1 | 0.64 | 2.3% | **1.63** |
+    | `accrual_factor_score_current` 应计 | −1 | 0.55 | 3.7% | 1.10 |
+    | `asset_utilization_ratio_trailing_4q` / `book_value_per_share_prev_year` / `free_cash_flow_trailing_4q` | +1 | 0.18~0.39 | 1.7~2.2% | 1.05~1.19 |
+    **组合最优**（`0.40*MS + 0.35*CF + 0.15*AU + 0.10*BPS`）：S **1.61** / F **1.29** / TO **4.8%** / 2Y **1.86** / SubU 1.20 / 本地 SELF 0.504。
+    **关键取舍：MB 必须去掉**——MB 与 MS 同属价值族、高度共线，只占权重不贡献增量（含 MB 的骨架 S 1.41~1.49，去掉后跳到 1.58~1.61）。同理 `AU` 权重边际在 0.15~0.20 见顶（0.25/0.30 不再涨）。
+    这族的 **TO 只有 4~5%**（model26 那批是 15~30%），而 `F = S·√(Ret/max(TO,0.125))` 在 TO<0.125 时只看 Ret ⇒ 同样的 Sharpe 能换到高一截的 Fitness。
+
+116. **★★ 中性化选择要看因子族，STATISTICAL 会摧毁价值/质量腿（2026-12-09，纠正经验 106 的适用边界）**
+    经验 106 说 STATISTICAL 能切断 PROD/SELF，但那是在 model26 修正族上。**在 model31 价值/质量族上完全相反**：同表达式换 STATISTICAL 后 S 1.58→**0.99**、2Y 1.85→**1.17**、F 1.27→**0.51**，全项 FAIL。
+    原因是 STATISTICAL 中性化剥掉的正是 size/value/momentum 这类统计暴露，而价值腿的全部信息就在那里。
+    ⇒ **规则**：修正/动量族优先试 STATISTICAL（降相关）；**价值/质量/基本面族必须用 INDUSTRY 或 SUBINDUSTRY**，不要碰 STATISTICAL。
+
+117. **★ 预测收益类数据集在 AMR 不可用：信号弱 + 换手爆炸（2026-12-09，28 条实测）**
+    `multifactor_return_pred`（669 字段、cov 0.8252、ac 中位 0，含 57 个 `*_regression_pred*` 直接预测收益、233 个 q5、197 个 q1）看起来是理想料，实测：
+    - 单因子最高 `short_pred_seasonal_5d_regression_pred_solar` S **0.87**，其余 0.01~0.78，一半为负；
+    - **换手率 27%~99%**，`analyst_signal_120d_quantile5` 达 73% 直接 `HIGH_TURNOVER` FAIL；
+    - q5−q1 多空价差反而更差（−0.84~0.42），价差放大了噪声。
+    机理与 behavioral_signals 同一死法：**预测值每日重算 ⇒ 排序每日翻转 ⇒ 高换手**，而 TO 门槛 0.70 与 `ts_mean` 平滑会同时抹掉短周期信息。
+    ⇒ 结论：**"预测收益"字段看着最像 alpha，实际是换手陷阱**；AMR 上可靠的仍是慢变基本面比率（model31/model26 类）。
