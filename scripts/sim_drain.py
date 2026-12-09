@@ -252,6 +252,14 @@ def triage(results_path: Path, thresholds: dict[str, Any], top_n: int = 10) -> d
         to = m.get("turnover")
         if s is None:
             continue
+        # 闸门拆两级，否则「质量线 Fitness≥2.0」会把整族的产出抹成 0：
+        # 2026-12-09 实测 rK9W8mm1 平台 7 项检查全 PASS（S1.74/F1.50），却因 F<2.0 被记为"未过闸"，
+        # 于是 1280 条排空看起来毫无产出。质量线是"值不值得交"的自我加码，不能拿来当"能不能交"。
+        msgs = r.get("gate_msgs") or []
+        hard_fail = [x for x in msgs if _is_hard_fail(x)]
+        # 再加一层平台 checks 兜底：gate_msgs 可能只截取前几条，checks 才是全量判据
+        checks = m.get("checks") or []
+        checks_fail = [c for c in checks if str(c.get("result")) in ("FAIL", "ERROR")]
         scored.append(
             {
                 "name": r.get("name"),
@@ -259,41 +267,59 @@ def triage(results_path: Path, thresholds: dict[str, Any], top_n: int = 10) -> d
                 "sharpe": s,
                 "fitness": f,
                 "turnover": to,
-                "gate_ok": bool(r.get("gate_ok")),
+                "submit_ok": (not hard_fail) and (not checks_fail),
+                "quality_ok": bool(r.get("gate_ok")),
                 "expression": r.get("expression"),
             }
         )
     scored.sort(key=lambda x: (x["fitness"] or 0, x["sharpe"] or 0), reverse=True)
-    gate_pass = [x for x in scored if x["gate_ok"]]
+    submit_pass = [x for x in scored if x["submit_ok"]]
+    quality_pass = [x for x in scored if x["quality_ok"]]
     return {
         "n": len(fresh),
         "scored": len(scored),
-        "gate_pass": len(gate_pass),
+        "gate_pass": len(submit_pass),      # 兼容旧字段：现在指「平台可提交」
+        "quality_pass": len(quality_pass),
         "best_sharpe": max((x["sharpe"] or 0) for x in scored) if scored else 0.0,
         "best_fitness": max((x["fitness"] or 0) for x in scored) if scored else 0.0,
         "top": scored[:top_n],
-        "gate_rows": gate_pass[:top_n],
+        "gate_rows": submit_pass[:top_n],
     }
+
+
+def _is_hard_fail(msg: str) -> bool:
+    """gate_msgs 里哪些是「平台线没过」（不能提交），哪些只是「质量线没过」（能交但不优）。
+
+    simulate_batch 的消息口径：
+      * 硬失败：`Sharpe 0.14 < 门槛 1.58（D1 顾问级）` / `LOW_SHARPE = FAIL (...)`
+                / `Drawdown 17.04% > Returns 1.08%，PnL 形态不可接受`
+      * 质量线：`Fitness 1.50 < 质量线 2.0（...）` / `Margin ... < 质量线 0.0010（10‱）`
+      * 正面：  `Margin 0.00432 ≥ 30‱，成本覆盖充裕`
+    """
+    return ("门槛" in msg) or ("= FAIL" in msg) or ("不可接受" in msg)
 
 
 def print_triage(label: str, t: dict[str, Any], thresholds: dict[str, Any]) -> None:
     print(f"\n--- 分诊 [{label}] ---")
     print(
-        f"本轮 {t['n']} 条 / 有指标 {t.get('scored', 0)} 条 / 过本地闸门 {t['gate_pass']} 条 / "
+        f"本轮 {t['n']} 条 / 有指标 {t.get('scored', 0)} 条 / "
+        f"平台可提交 {t['gate_pass']} 条（另 {t.get('quality_pass', 0)} 条达本地质量线）/ "
         f"最高 S={t['best_sharpe']:.2f} F={t['best_fitness']:.2f}"
-        f"（线 S≥{thresholds['sharpe']} F≥{thresholds['fitness']}）"
+        f"（平台线 S≥{thresholds['sharpe']} F≥{thresholds['fitness']}）"
     )
     show = t["gate_rows"] or t["top"][:5]
     if not show:
         print("  （本批无有效指标）")
         return
-    print(f"  {'名称':<34}{'alpha':<10}{'S':>6}{'F':>6}{'TO':>7}  过闸")
+    print(f"  {'名称':<34}{'alpha':<10}{'S':>6}{'F':>6}{'TO':>7}  可交 优质")
     for row in show:
         to = row.get("turnover")
         print(
             f"  {str(row['name'])[:33]:<34}{str(row['alpha_id'] or '-'):<10}"
             f"{row['sharpe']:>6.2f}{(row['fitness'] or 0):>6.2f}"
-            f"{(to if to is not None else 0):>7.1%}  {'✅' if row['gate_ok'] else ''}"
+            f"{(to if to is not None else 0):>7.1%}"
+            f"  {'✅' if row.get('submit_ok') else '  '}"
+            f"  {'★' if row.get('quality_ok') else ' '}"
         )
 
 
