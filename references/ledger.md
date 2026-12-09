@@ -4957,3 +4957,42 @@ checks 全关键项 PASS：`LOW_SHARPE 2.07`、`LOW_FITNESS 1.24`、`LOW_SUB_UNI
 
 
 
+
+---
+
+## §97 S34–S40：换到 USA/TOP3000 挖分析师修正族（2026-12-09，164 条仿真，未提交）
+
+**背景**：AMR 6 条 ACTIVE 全在分析师修正族，SELF 已封死；ASI/行为/新闻三条线已验证为弱。转向 USA/TOP3000——账面 23 条 ACTIVE 全在基本面与价格族，**分析师修正族完全空白**。
+
+**五个方向的结论**：
+
+| 轮次 | 条数 | 方向 | 结论 |
+|---|---:|---|---|
+| S34A | 31 | AMR 陌生基本面（通胀/利率敏感度、无形资产、内部人交易、AI 新闻） | **全灭**，最高 S 0.50；INTAN 两族 TO 仅 0.9%（信息量太小），AI 新闻 122 条里 16 条全弱 |
+| S35A | 21 | USA 分析师族原始符号 | 发现 R/M/E 全负、P 正 → 组合全负（-0.8） |
+| S35B | 17 | 按实测符号翻转重建 | S 由 -0.8 升到 **1.25**（`C_2525`） |
+| S36A | 23 | `analyst_revision_horizons` 修正广度 | **USA 里是反转**：净广度 `inc-dec` S=-0.84，7/14/30 三窗口 **-1.02** |
+| S37 | 19 | 反转版广度 + 意外 + 反向 ARM | S **1.40**（`C_BBP`），但 TO 43% → F 仅 0.40 |
+| S38 | 22 | `ts_mean` 平滑压换手 | **S1.34 / F0.70 / TO13.2%**（`SM10_55`）——本轮最佳 |
+| S39 | 14 | 权重/窗口微调 | 未突破，全部 ≤1.32 |
+| S40 | 17 | 近零拥挤数据集（uc<10） | **全灭**，cov 0.28~0.50 做不出截面信号 |
+
+**最佳候选（仍未达线，不可提交）**：`88VnJLp7`
+```
+0.50*rank(ts_mean(ts_backfill(dec_count_annual_eps_14d_medium_2
+                          - inc_count_annual_eps_14d_long_3, 60), 10))
++ 0.50*rank(ts_backfill(mdl26_prsprise_pct_fy1_ebitda, 120))
+USA / TOP3000 / d1 / INDUSTRY / trunc 0.08
+S 1.34 / F 0.70 / TO 13.2% / Ret 3.6%
+```
+差距：S 需 1.58（+18%）、F 需 1.0（Ret 要从 3.6% 到 7.4%）。**明天要补的是一条真正正交、且 Ret/TO 更高的腿**，不是继续调权重。
+
+**三条可复用的机制**（已写入 SKILL.md 109–112）：
+1. 修正类信号的方向是**区域属性**：AMR/EUR 动量、USA 反转，跨区移植必须先跑 3~5 条单因子定符号。
+2. **Fitness 是换手率的函数**：`ts_mean` 平滑（TO 43%→13%，S 只掉 4%）远优于 decay（S 1.40→0.96）；TO 在地板 0.125 之上时加杠杆无效。
+3. 选料顺序 **cov ≥ 0.7 优先于 uc 低**：uc<10 但 cov 0.28~0.50 的四个数据集全军覆没。
+
+**脚本**：`make_s34a/s35a/s35b/s36a/s37/s38/s39/s40.py`、`tri_gen.py`（通用排序：按 tag 打 S/F/TO/2Y/SubU/FAIL）、`active_expr.py`（抓 50 条 ACTIVE 表达式并按 region 汇总算子与字段族）、`usa_ds_find.py`（USA 286 个数据集按 value/拥挤度排序）、`ds_fields_r.py`（按 region 拉数据集字段，**先落盘再打印**，否则 `head` 截断会 SIGPIPE 掉未写盘的缓存）、`arh_struct.py`（解析 1095 字段的命名结构）。
+**额度** 4509 → 4791（本轮消耗约 300）。
+
+**产物**：`active_snapshot.json` / `active_expr.json`（50 条 ACTIVE 全量表达式与族分布）、`usa_datasets.json`（286 个）、`ds_fields_usa.json`（含 1095 字段的修正广度库）、`s34a~s40_results.json`。
