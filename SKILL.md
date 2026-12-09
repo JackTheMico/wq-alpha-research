@@ -1465,3 +1465,25 @@ CAP = bucket(rank(cap), range="0,1,0.1")
     ```
     ACTIVE 用的是 PE/SMN + asset_utilization + PRS；换成「营收市销率 + ARM 综合分」这两个不同族的锚，才把 self 从 0.9 打到 0.4。**同族换字段无效（原则 82），换族才有效。**
     **Fitness 天花板**：`F = S·√(|Ret|/max(TO,0.125))`，TO 已低于 0.125 地板时只能抬 Ret。**decay 是纯负向的**（D_e_02→D_e_14：S 1.97→1.58、Ret 10.0%→8.2%、F 1.76→1.28）——提升 Fitness 要靠**加低换手高收益腿**（本轮 V 腿 TO 仅 3.6%），不要靠 decay。
+
+102. **★★★ 真正的提交瓶颈常常是 `PROD_CORRELATION`，而不是 `SELF_CORRELATION`——而且 PROD 无法本地预估（2026-12-09，试提交 4 条：2 条被 PROD 判死、1 条 ACTIVE）**
+    本地 SELF 全部只有 0.37~0.46（远低于 0.70），按"本地指标最优"排序提交，前两条却全挂在 PROD 上：
+    ```
+    wp3Lq1eY  S2.21 F1.93  →  FAIL PROD_CORRELATION=0.7282(limit 0.7)
+    xAVRqQnJ  S2.28 F1.91  →  FAIL PROD_CORRELATION=0.7392(limit 0.7)
+    j2o1vXZe  S2.40 F1.48  →  ACTIVE ✅（本轮 S/F 最差的那条）
+    ```
+    ⇒ **(a)** PROD 与 Sharpe/Fitness/SELF 之间**没有任何单调关系**，把候选按本地指标排队试提交是错的；(b) 403 判定书本身不消耗仿真额度，所以**试提交就是唯一的 PROD 探针**，正式提交前应把它当作"第 4.5 道筛"来用，而不是当成一次性动作。
+
+103. **★★★ `price_to_smartest_estimate_ratio_*` 是 PROD 杀手；降 PROD 靠「水平腿 + 动量腿」配对，不靠换字段族（2026-12-09）**
+    - 含 `price_to_smartest_estimate_ratio_year2_revenue` 的两条全超线（0.728 / 0.739）；换成 `price_to_mean_estimate_ratio_year2_revenue` 后一次通过。→ **smartest（最乐观分析师口径）与生产池的分析师一致预期 alpha 高度共线，均值口径才有信息增量**。凡是要降 PROD，先怀疑 `*_smartest_*`、`*_high/low` 这类极值口径。
+    - 通过的 j2o1vXZe 多了一条 `score_change_model_7d`（ARM 综合分的 **7 日动量**，裸 S1.37 最强）。动量是时序差分，与静态估值/水平腿天然正交 —— **"水平腿 + 动量腿"是比"换字段族"更直接的降 PROD 手法**；代价是 TO 从 16% 升到 31%。
+
+104. **★★★ 一条 ACTIVE 会把整个同骨架族清零，所以一轮只能落 1 条（2026-12-09，实测）**
+    j2o1vXZe 落地后，剩余 8 条候选对 5 条 AMR ACTIVE 的 SELF 从 0.37~0.43 **跳升到 0.767~1.011**，全部判死（最优 0.767 仍 >0.70）：
+    ```
+    wp3Lq1eY 0.778 | zqgOZjWG 0.882 | xAVRqQnJ 0.855 | 3q1zwx7Z 0.911
+    KPvk36bx 1.006 | MPdkOXpk 0.911 | pwx8mE6j 0.767 | mLdZpA81 0.936
+    ```
+    ⇒ **(a)** 批量 FULL 出 N 条零 FAIL 候选 ≠ N 次提交机会，而是**一次选择机会 + N−1 条陪跑**；N 越大只是提高"选中一条"的期望质量。**(b)** 要落第 6 条，必须**换掉至少两个族**（估值锚、质量锚），同族调权重毫无意义。**(c)** 提交脚本必须"成功即停"（`submit30.py` 的 `if res == "ACTIVE": break`），否则成功后的下一条必然被自己的新 alpha 判死，白烧判定。
+

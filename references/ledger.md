@@ -4808,3 +4808,51 @@ M  = rank(ts_backfill(score_change_model_7d,60))
 **结论**：AMR 主题内存在一条与 4 条 ACTIVE 低相关的完整新信号带（ARM 综合分 × 营收口径估值 × 修正/预期），9 条候选在 FULL 下零平台 FAIL、self 估计 ≤0.43、全部吃 ×4.8 主题倍率，**均未提交**，等用户授权。
 
 脚本：`lowprod_amr.py`（拥挤度核查，修正了 `field_coverage` 是模块级函数不是方法的 bug）、`lp_types.py`、`make_s30a/b/c.py`、`corr30.py`、`corr_gen.py`（通用 SELF 预筛）、`tri30a/tri30b/tri_full30.py`、`make_full_s30/s30c.py`；结果 `lowprod_amr.json`、`s30a/s30b/s30c_results.json`、`full_s30/s30c_results.json`、`s30b/s30c/full_s30c_corr.json`。额度 4646 → 4509。
+
+## §94 ★★★ 第 5 条落地：瓶颈是 PROD 不是 SELF；`price_to_smartest_estimate_ratio` 是 PROD 杀手（12-09 13:10，试提交 4 条，1 条 ACTIVE）
+
+### 提交实测（403 判定书逐条记录，403 不消耗仿真额度）
+
+按"本地 SELF 最低优先"顺序试提交，前两条全被 **PROD_CORRELATION** 判死——这是本轮最反直觉的发现：
+
+| 顺序 | alpha | 表达式骨架 | S/F | 平台判定 |
+|---|---|---|---:|---|
+| 1 | wp3Lq1eY | **smartest**_ratio×0.40 + GPS×0.30 + U14d×0.30（t=250） | 2.21/1.93 | **FAIL PROD=0.7282** |
+| 2 | xAVRqQnJ | **smartest**_ratio×0.30 + GPS×0.25 + U×0.25 + E×0.20 | 2.28/1.91 | **FAIL PROD=0.7392** |
+| 3 | **j2o1vXZe** | **mean**_ratio×0.34 + GPS×0.26 + E×0.20 + **M7d×0.20** | 2.40/1.48 | **ACTIVE** ✅ |
+| — | zqgOZjWG / KPvk36bx | 未试（提交成功即停） | — | — |
+
+### 三条硬结论
+
+1. **PROD_CORRELATION 与 SELF 是两套完全独立的闸门，且 PROD 无法本地预估。** 这 9 条本地 SELF 只有 0.37–0.46（对 4 条 AMR ACTIVE），却仍有 2 条 PROD >0.72。**过线的那条 S/F 恰恰是本轮最差的（F1.48）**——PROD 与 Sharpe/Fitness 无任何单调关系，不能按本地指标排序试提交。
+2. **`price_to_smartest_estimate_ratio_year2_revenue` 是 PROD 杀手**：含它的 2 条全超线（0.728/0.739）；换回 `price_to_mean_estimate_ratio_year2_revenue` 后立刻通过。推断：smartest（最乐观分析师）口径与生产池里的分析师一致预期 alpha 高度共线，均值口径才有信息增量。
+3. **`score_change_model_7d`（ARM 综合分 7 日动量）是降 PROD 的关键腿**：它是时序差分（动量），与静态估值/水平腿正交，且裸信号 S1.37 最强（代价是 TO 30.9%）。**"水平 + 动量"配对是降 PROD 的通用手法**，比换字段族更直接。
+
+### 提交后整族清零（重要预算约束）
+
+j2o1vXZe 落地后按 5 条 AMR ACTIVE 重算，剩余 8 条 SELF 从 0.37–0.43 跳升到 **0.767–1.011**，全部判死（最优 `pwx8mE6j` 0.767 仍超 0.70）：
+
+```
+wp3Lq1eY 0.778 | zqgOZjWG 0.882 | xAVRqQnJ 0.855 | 3q1zwx7Z 0.911
+KPvk36bx 1.006 | MPdkOXpk 0.911 | pwx8mE6j 0.767 | mLdZpA81 0.936
+```
+
+⇒ **同一骨架族在一轮主题内只能落 1 条**。批量 FULL 出的 N 条候选不是 N 次提交机会，而是"一次选择机会 + N−1 条陪跑"。下一轮要落第 6 条，必须换掉至少两个**族**（而不是权重）。
+
+### 落地 alpha
+
+```
+j2o1vXZe  0.34*-1*rank(ts_backfill(price_to_mean_estimate_ratio_year2_revenue,60))
+        + 0.26*rank(ts_backfill(global_percentile_score,60))
+        + 0.20*rank(ts_backfill(expected_surprise_quarter_earnings,60))
+        + 0.20*rank(ts_backfill(score_change_model_7d,60))
+AMR / TOP600 / d1 / INDUSTRY / trunc 0.08 / decay 0 / FULL
+S 2.40  F 1.48  TO 30.9%  Ret 11.8%  DD 4.35%  margin 7.62bp
+```
+
+提交后 checks 全关键项 PASS：`LOW_SHARPE 2.40/1.58`、`LOW_FITNESS 1.48/1.0`、`LOW_SUB_UNIVERSE_SHARPE 1.78/1.27`、`LOW_2Y_SHARPE 1.74/1.58`、`LOW/HIGH_TURNOVER PASS`、`MATCHES_PYRAMID PASS`；`POOL_ORTHOGONAL -1.26` / `OSMOSIS_ALLOCATION` 为 WARNING（不阻断）。`themes: AMR/D1 Theme ×3.0`。
+
+**第 5 条 AMR alpha 达成**，账号累计已提交 2 条（783XjYY8、j2o1vXZe），ACTIVE 总数 49（含其他 region）。额度 4509 不变（试提交 403 与成功提交都不消耗仿真额度）。
+
+脚本：`submit30.py`（逐条 submit_verified + 前置状态 + 成功后自动停止，避免连带 self 判死）、`verify30.py`（落盘判定书 + 主题 + ACTIVE 列表）、`quota30.py`；结果 `submit30_out.json`、`full_s30c_corr_v2.json`（提交后重算）。
+
