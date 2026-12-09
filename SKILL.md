@@ -1441,3 +1441,27 @@ CAP = bucket(rank(cap), range="0,1,0.1")
 97. **★★ EUR/TOP2500 的第二引擎与新的死锁（2026-12-08，S27–S29 共 76 条）**：避开被 `kq8wZWKP` 占用的 `cashflow_op` 后，`mdl26_smahistory_revisions`（cov 0.99 / ac 54）与 `mdl26_smahistory_recommendations`（cov 0.98 / ac 19）是账本 §58 从未测过的 **StarMine 修正/推荐历史**，与 14 条 EUR ACTIVE 的本地 self 只有 **0.36–0.58**（远低于 0.70），确实破除了 self 锁死——这是 AMR 四轮都没做到的。
     但混高 SubU 稳定腿（`anl39_atanbvps` / `bank_borrowings_total`）后撞上新墙：SubU 可修到 PASS（0.81/0.78），但 **S 与 `IS_LADDER_SHARPE` 无交点**——w48 时 S 1.55 / ladder 1.47，w60 时 S 1.29 / ladder 1.55；`CLUSTER_TEST` / `POOL_ORTHOGONAL` 全程不达标。
     ⇒ **TOP2500 第一条易、加仓难**：死法从 self 变成质量检查，不是调权重能解的。若要追第 5 条，应换 region（USA/GLB/ASI）而不是在 TOP2500 上继续 sweep。
+
+98. **★★★ 冷门字段必须「先单因子筛，再组合」——这是 S23–S26 全灭与 S30 出 9 条零 FAIL 的唯一差别（2026-12-09，S30A–S30C 共 133 条）**：在没测过裸信号的字段上做排列组合，等于在噪声上做排列组合（S23–S26 共 167 条最高 S1.16）。正确顺序是三轮：
+    **(a) 单因子筛查（1 轮，与组合同价但信息量高一个量级）**：每个字段跑 `rank(ts_backfill(f,60))`，**裸 Sharpe 直接给出方向与强度**——负 Sharpe 取 `-1` 即可用，不需要正负两个变体（省一半额度）。同时天然清掉「coverage 说可用但 FASTEXPR 里不存在」的字段。
+    **(b) 只从有信号的字段里按经济含义组合**；(c) 围绕 FULL 通过的骨架做权重/decay/窗口/腿数精扫。
+    ⇒ 本轮 AMR 冷门字段读数：`score_change_model_7d` **1.37**（TO54%）、`global_percentile_score` **1.17**（TO12%）、`count_analyst_upward_revision_year_earnings_14d` **1.16**；`avg_change_analyst_recommendation_*d` **全为负（-0.41~-0.77）**⇒ 取 -1 = 评级上调有效；`price_to_mean_estimate_ratio_year2_revenue` **-0.83 且 TO 仅 3.6%**⇒ 取 -1 得极低换手估值腿。
+
+99. **★★ `field_coverage` 元数据不保证变量在 FASTEXPR 里可见（2026-12-09，10/45 条这样死）**：`count_analyst_recommendation_upgrades_60d/90d`、全部 `count_analyst_*_downgrades_*`、`avg_pct_change_estimate_12m_earnings_14d`、`avg_pct_change_estimate_next_year_earnings_30d`、`avg_pct_change_estimate_12m_revenue_14d/30d`、`avg_pct_change_estimate_year_ebitda_30d` 在 `field_coverage` 里明明白白写着 AMR/TOP600/d1 可用（cov 0.85~0.93），仿真却报 `Attempted to use unknown variable`。
+    ⇒ 不要因为 coverage 绿灯就把它写进组合表达式；单因子筛查轮就是最便宜的可用性验证。另一坑：`wq_api.field_coverage` 是**模块级函数 `(brain, field_id)`，不是 `BrainSession` 的方法**——写成 `b.field_coverage(fid)` 会 AttributeError 被 except 吞掉，静默产出空结果（本轮第一版就踩了这个，`lowprod_amr.json` 是 `[]`）。
+
+100. **★★★ AMR 的结构检查与 EUR 完全不同：`IS_LADDER_SHARPE` / `CLUSTER_TEST` 在 AMR 根本不出现，唯一杀手是 `LOW_2Y_SHARPE`（2026-12-09，FULL 19 条实测）**
+    **(a)** EUR 是 ladder + CLUSTER + POOL 三项锁死；AMR FULL 检查表里 ladder/cluster 直接缺项，`POOL_ORTHOGONAL` 全是负数（-1.2~-2.0，WARNING 但方向健康），**只有 `LOW_2Y_SHARPE` 会 FAIL**。
+    **(b)** group_rank/subindustry 骨架（子行业内中性）在 AMR **系统性 2Y 判死**：三条 `D_*` 候选 2Y 只有 0.91/0.93/0.98，而同字段的普通 `rank` 版 2Y 1.6~1.8。⇒ **AMR 要过 2Y 必须用普通 rank，不要 group_rank**（与 EUR 需要 group_rank 压 SubU 的经验相反）。
+    **(c)** 全市场 `rank` 版 9 条 FULL **零 FAIL**，SubU 1.50~1.78 轻松过。
+
+101. **★★ 主题倍率会变，且 AMR 现在是 ×3.0 + Pyramid ×1.6（2026-12-09 实时核实）**：`AMR/D1 Theme` 已从账本记的 ×2.0 升到 **×3.0**，同时 `AMR/D1/MODEL Pyramid Theme ×1.6` 也 PASS，**组合倍率 ×4.8**。本轮 19 条 FULL 候选全命中双主题。⇒ 挖 AMR/D1 的性价比远高于 §86 时代；反之也说明「按账本记忆写死倍率」会系统性低估 AMR 的价值。
+    低相关打法（对 4 条 AMR ACTIVE 本地 self 只 0.37~0.46，而 §86 时代 FULL 候选是 0.84~0.95 全判死）：**换的是「估值锚 + 质量锚」两个族**，不是换权重——
+    ```
+    V = -1*rank(ts_backfill(price_to_mean_estimate_ratio_year2_revenue,60))   # 营收口径 FY2 市销率，TO 3.6%
+    Q =  rank(ts_backfill(global_percentile_score,60))                        # StarMine ARM 综合分，TO 12%
+    + rank(ts_backfill(count_analyst_upward_revision_year_earnings_14d,60))   # 修正广度
+    + rank(ts_backfill(expected_surprise_quarter_earnings,60))                # 预期 surprise
+    ```
+    ACTIVE 用的是 PE/SMN + asset_utilization + PRS；换成「营收市销率 + ARM 综合分」这两个不同族的锚，才把 self 从 0.9 打到 0.4。**同族换字段无效（原则 82），换族才有效。**
+    **Fitness 天花板**：`F = S·√(|Ret|/max(TO,0.125))`，TO 已低于 0.125 地板时只能抬 Ret。**decay 是纯负向的**（D_e_02→D_e_14：S 1.97→1.58、Ret 10.0%→8.2%、F 1.76→1.28）——提升 Fitness 要靠**加低换手高收益腿**（本轮 V 腿 TO 仅 3.6%），不要靠 decay。

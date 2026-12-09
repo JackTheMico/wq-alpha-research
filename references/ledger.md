@@ -4739,3 +4739,72 @@ EUR 有 14 条 ACTIVE，但 **TOP2500 只有 kq8wZWKP 一条**（其余 13 条 T
 脚本：`make_s27/28/29.py`、`probe_eur_fields.py`、`check_eur.py`、`check_stabilizers.py`、`corr27/28.py`、`tri28/29.py`、`tri_full28.py`、`make_full_s27/28.py`；结果 `s27/s28/s29_results.json`、`full_s27c_results.json`、`full_s28_results.json`、`s27/s28_corr.json`、`amr_universes.json`（AMR 枚举）。
 
 **工程坑**：`simulate_batch.py` 从 QUICK 结果复制 settings 时 `simulationMode=QUICK` 会被继承，`--quick` 不传也无效——FULL 定稿必须在变体 settings 里显式写 `"simulationMode": "FULL"`，并检查输出 `checks` 数量（QUICK 7 项 / FULL 17 项）。
+
+## §93 ★★★ 冷门字段单因子先筛再组合：AMR 首次拿到 9 条 FULL 零 FAIL / self ≤0.43 的候选（12-09 11:10，S30A–S30C 共 133 条 + FULL 19）
+
+**用户指令**：在主题内用其他低 PROD correlation 的字段和模板构建新 alpha。全程未提交。
+
+### 主题倍率已变化（实时核实，重要）
+
+AMR/D1 Theme 当前是 **×3.0**（此前账本记的 ×2.0 已过期），且 AMR/D1/MODEL Pyramid Theme **×1.6** 同时 PASS。本轮 19 条 FULL 候选全部同时命中两个主题。⇒ 挖 AMR/D1 的性价比比账本 §86 时代更高，任何 AMR/D1 达线 alpha 都吃 ×4.8 的组合倍率。
+
+### 方法论修正：先单因子筛，再组合
+
+S23–S26 的失败根因是**在没测裸信号的字段上做排列组合**（167 条最高 S1.16）。本轮改为：
+
+1. **S30A 单因子筛查**：45 个冷门字段各跑 `rank(ts_backfill(f,60))` 裸信号（45 条，1 轮）。裸信号本身给出方向与强度，**负 Sharpe 直接取 -1 即可复用**，比盲组合省一个数量级的额度。
+2. **S30B 组合**：只从有信号的字段里按语义分组组合（53 条）。
+3. **S30C 精扫**：围绕 FULL 通过的骨架扫权重/decay/窗口/四腿化（35 条）。
+
+### S30A 关键读数（AMR/TOP600/d1/INDUSTRY，ac≤12 / uc≤5 的冷门字段）
+
+| 字段 | 裸 S | TO | 解读 |
+|---|---:|---:|---|
+| `score_change_model_7d` | **1.37** | 54% | ARM 综合分 7 日动量，最强但换手高 |
+| `global_percentile_score` | **1.17** | 12% | ARM 综合分水平，低成本高质量腿 |
+| `count_analyst_upward_revision_year_earnings_14d` | **1.16** | 24% | 上调 FY1 盈利预期的家数 |
+| `expected_surprise_quarter_earnings` / `forecasted_surprise_pct_12m_revenue` | 1.05 / 0.98 | 12% | StarMine 预期 surprise |
+| `avg_change_analyst_recommendation_7/14/30/60/90d` | **-0.41 ~ -0.77** | 8–56% | 全为负 ⇒ 取 -1 = 评级上调有效，经济学自洽 |
+| `price_to_mean_estimate_ratio_year2_revenue` / `..._smartest_...` | **-0.83 / -0.88** | **3.6%** | 营收口径 FY2 市销率，极高分位=贵；取 -1 得极低换手估值腿 |
+| `analyst_recommendation_component_pbakliwal` / `estimate_revision_component_...` / `mdl26_arm_new_activity_flag` | 0.12 / 0.25 / 0.19 | — | 近零，组件分本身不带信号 |
+
+**字段可用性坑**：`count_analyst_recommendation_upgrades_60d/90d`、全部 `count_analyst_*downgrades_*`、`avg_pct_change_estimate_12m_earnings_14d`、`avg_pct_change_estimate_next_year_earnings_30d`、`avg_pct_change_estimate_12m_revenue_14d/30d`、`avg_pct_change_estimate_year_ebitda_30d` 在 `field_coverage` 里报 AMR/TOP600/d1 可用，但仿真报 `Attempted to use unknown variable`。⇒ **coverage 元数据不保证变量在 FASTEXPR 里可见**，10/45 条这样死的；先单因子跑一遍正好把这类字段一次性清掉。
+
+### S30B/S30C 骨架（刻意避开 4 条 ACTIVE 的 0.4/0.3/0.3 与 0.25/0.25/0.5）
+
+新三腿/四腿 = **营收口径估值负锚 V + ARM 综合分水平 Q + 修正/预期腿**：
+
+```
+V  = -1*rank(ts_backfill(price_to_mean_estimate_ratio_year2_revenue,60))
+VS = -1*rank(ts_backfill(price_to_smartest_estimate_ratio_year2_revenue,60))
+Q  = rank(ts_backfill(global_percentile_score,60))
+U  = rank(ts_backfill(count_analyst_upward_revision_year_earnings_14d,60))
+E  = rank(ts_backfill(expected_surprise_quarter_earnings,60))
+M  = rank(ts_backfill(score_change_model_7d,60))
+```
+
+### 三轮数值 + 结论
+
+- **S30B 53 条**：26 条 S≥1.58 零 FAIL（QUICK）。最高 `B_UM` S2.47。
+- **本地 SELF 全部 0.27–0.55**（对 4 条 AMR ACTIVE 的最大日收益相关 + 0.011 校准）——**这是与前几轮最本质的差别**：§86 时代 FULL 候选 self 0.84–0.95 全判死，本轮同一参照集下最高只 0.46。原因是估值腿换成**营收口径 FY2 市销率**（与 ACTIVE 的 PE/SMN 不同族）、质量腿换成 **ARM 综合分**（与 asset_utilization 不同族）。
+- **FULL 19 条（两轮）**：15 条零 FAIL（10 条 S30B 里 6 条 + S30C 9 条全部）。
+
+**零 FAIL Top（FULL 实测，全部命中 ×3.0 + ×1.6）**
+
+| 候选 | alpha | S | F | TO | SubU | POOL | 2Y | self est |
+|---|---|---:|---:|---:|---|---|---:|---:|
+| F30C_M_20 | j2o1vXZe | 2.40 | 1.48 | 31% | 1.78 | -1.26 | 1.74 | 0.367 |
+| F30C_M_15 | KPvk36bx | 2.34 | 1.58 | 26% | 1.75 | -1.48 | 1.78 | 0.390 |
+| F30C_Q4_d | xAVRqQnJ | 2.28 | 1.91 | 17% | 1.66 | -1.63 | 1.70 | 0.432 |
+| F30C_Q4_b | zqgOZjWG | 2.25 | 1.91 | 16% | 1.65 | -1.69 | 1.78 | 0.429 |
+| **F30C_N_u_250** | wp3Lq1eY | **2.21** | **1.93** | 16% | 1.55 | -1.65 | 1.69 | **0.389** |
+| F30C_P4_p | 3q1zwx7Z | 2.08 | 1.92 | 12% | 1.55 | -1.98 | **1.86** | 0.411 |
+| F30C_VB_e | mLdZpA81 | 2.08 | 1.91 | 12% | 1.56 | -1.98 | 1.72 | 0.417 |
+
+**AMR 的结构检查与 EUR 完全不同**：FULL 下 `IS_LADDER_SHARPE` 与 `CLUSTER_TEST` **在 AMR 根本不出现**（EUR 是这两项锁死），AMR 唯一的杀手是 `LOW_2Y_SHARPE`。group_rank/subindustry 骨架（D_*）全部 2Y 0.91–0.98 判死 ⇒ **AMR 要过 2Y 必须用普通 rank，不要 group_rank**。
+
+**Fitness 天花板**：Fitness = S×sqrt(|ret|/max(TO,0.125))。TO 已低于 0.125 地板时只能抬 returns。decay 是负向的（D_e_02→D_e_14：S 1.97→1.58，returns 10.0%→8.2%，F 1.76→1.28），**提升 Fitness 靠加低换手高收益腿（V 腿 TO 仅 3.6%），不能靠 decay**。本轮最高 F 1.93，未破本地质量线 2.0——但已高于已提交的第 4 条（F1.80）。
+
+**结论**：AMR 主题内存在一条与 4 条 ACTIVE 低相关的完整新信号带（ARM 综合分 × 营收口径估值 × 修正/预期），9 条候选在 FULL 下零平台 FAIL、self 估计 ≤0.43、全部吃 ×4.8 主题倍率，**均未提交**，等用户授权。
+
+脚本：`lowprod_amr.py`（拥挤度核查，修正了 `field_coverage` 是模块级函数不是方法的 bug）、`lp_types.py`、`make_s30a/b/c.py`、`corr30.py`、`corr_gen.py`（通用 SELF 预筛）、`tri30a/tri30b/tri_full30.py`、`make_full_s30/s30c.py`；结果 `lowprod_amr.json`、`s30a/s30b/s30c_results.json`、`full_s30/s30c_results.json`、`s30b/s30c/full_s30c_corr.json`。额度 4646 → 4509。
