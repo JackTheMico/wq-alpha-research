@@ -141,6 +141,7 @@ python scripts/recommend_fields.py --region <region> --universe <universe>
 | **把 5000 次/天的额度跑满（默认动作）** | `python scripts/sim_drain.py --plan plan.json --floor 100 --concurrency 8 --quick` → 本文件 §8.6 |
 | **看今天到底跑了多少 / 交利用率账** | `python scripts/sim_drain.py --status` → 本文件 §8.6.1 |
 | **写 plan（唯一的人工环节）** | `python scripts/gen_matrix.py --plan plan.json --dry-run` 先看展开规模 → 本文件 §8.6.4 |
+| **⚠️ 铺量前必做：判断原子腿有没有信号** | `python scripts/recon_legs.py --plan plan.json --out recon/`（48 条/8 腿，占额度 1%）→ 经验 121 |
 | **一次铺出几百条变体** | `python scripts/gen_matrix.py --plan plan.json --budget 0 --out v.json` → 本文件 §8.6.4 |
 | **批量跑仿真（并发 + 额度预算 + 增量落盘）** | `python scripts/simulate_batch.py --file v.json --concurrency 8 --target 700 --jsonl run.jsonl` |
 | **在主题内挖 ATOM / 选骨架 / 压相关** | 本文件 §8.5 |
