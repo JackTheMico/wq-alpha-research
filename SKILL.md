@@ -1487,3 +1487,34 @@ CAP = bucket(rank(cap), range="0,1,0.1")
     ```
     ⇒ **(a)** 批量 FULL 出 N 条零 FAIL 候选 ≠ N 次提交机会，而是**一次选择机会 + N−1 条陪跑**；N 越大只是提高"选中一条"的期望质量。**(b)** 要落第 6 条，必须**换掉至少两个族**（估值锚、质量锚），同族调权重毫无意义。**(c)** 提交脚本必须"成功即停"（`submit30.py` 的 `if res == "ACTIVE": break`），否则成功后的下一条必然被自己的新 alpha 判死，白烧判定。
 
+105. **★★★ 换 `neutralization` 是绕过 PROD/SELF 的第二把刀，且只有 `STATISTICAL` 是质变（2026-12-09，同一条表达式两种命运）**
+    S30C 已确认的强骨架（S2.2+）只改中性化，QUICK 实测与提交结果：
+    ```
+    中性化        S         2Y          SubU      本地 SELF
+    INDUSTRY     2.28      1.70        1.66      0.855
+    SUBINDUSTRY  2.35~2.41 1.61~1.63   1.74~1.76 0.701~0.726
+    STATISTICAL  2.03~2.07 1.95~2.19   1.24~1.38 0.436~0.586   ← 质变
+    MARKET       1.46~1.55 1.42~1.62   0.98~1.18 —
+    ```
+    提交实测（**同一条 `Q4_d` 表达式**）：
+    ```
+    INDUSTRY      → FAIL PROD_CORRELATION=0.7392
+    STATISTICAL   → ACTIVE ✅（一次通过）
+    SUBINDUSTRY   → FAIL SELF_CORRELATION=0.7134（S2.41/F1.90，指标最强的那条）
+    ```
+    ⇒ **(a)** `STATISTICAL` 把统计因子暴露（size/value/momentum 主成分）整体剥掉，PnL 与生产池/自己旧 alpha 的重叠被切断，**PROD 与 SELF 同时掉到安全区**；`SUBINDUSTRY` 只是切得更细的行业中性，相关结构不变，仍踩线（0.71~0.74）。**(b)** 顺序上应「换字段族 → 换中性化 → 试提交」：换中性化零成本（表达式一字不改）、见效最直接，是性价比最高的一张牌。**(c)** 各中性化的强项不同：想要 S/F 用 SUBINDUSTRY，想要 2Y 用 STATISTICAL（2.0+ 很容易过线），MARKET 全面变弱。
+
+106. **★★★ `Cannot submit QUICK mode alphas`（400）：QUICK 出来的 alpha 根本不能提交（2026-12-09，3 条候选全军覆没）**
+    即使 QUICK 指标达标（S2.41/F1.90），提交端点也直接返回 400 拒绝。必须先 `simulationMode=FULL` 重跑同表达式、拿到**新的 alpha id** 才能提交。⇒ **定稿必须走 FULL**；QUICK 只能当侦察，任何"QUICK 结果看着不错就去提交"的流程都是浪费一轮 POST。另：`LOW_SUB_UNIVERSE_SHARPE` 的 limit **随中性化变化**（INDUSTRY 1.27 / STATISTICAL 1.1），不能按记忆比大小，要看判定书实时值。
+
+107. **★★ 三条新数据源实测：AMR 冷门数据集与 ASI Power Pool 都是弱信号区（2026-12-09，共 108 条）**
+    - **`behavioral_signals`（AMR，7 字段）**：单因子最强 `consecutive_return_streak_length` **S1.71**、shape 0.88 / crc 0.78 / curv 0.67——**信号是真的**，但 TO 52%~99%；组合后 2Y 能到 2.0~2.35（罕见），全期 S 却只有 1.39 且 TO 86.8%。降换手就丢信号（decay20：S0.94/TO35%；decay60：S0.64/2Y0.75）。⇒ **价格路径形态因子的信息全在短周期，与 0.70 TO 门槛结构性不兼容**，不要再往这个坑里投。
+    - **`finnews_nlp_scores`（AMR，105 MATRIX，ac≈0）**：16 条全弱（|S|≤0.43，positive 情绪是反向指标），且 cov 0.53 导致 `CONCENTRATED_WEIGHT` 系统性 FAIL。cov < 0.6 的新闻类数据集在 TOP600 上不可用。
+    - **ASI Power Pool（mult 1.0，奖金池 1.5 万美元）**：字段质量顶级——`mmp_nlp_sentiment` **521 个 MATRIX / cov 0.91~1.00 / ac 1~4**、`price_signal_dl` 28 个 / cov 0.92 / ac 1~3；但 59 条单因子筛**全线弱**（最强 −0.82，DL trend 7 条直接失败），**2Y 普遍 0.1~0.9**。ASI universe 只有 TOP500 / MINVOL1M / MINVOL10M。⇒ 亚洲市场 NLP 情绪映射到 TOP500 大盘股后几乎没有 alpha，短期不值得投入。
+
+108. **★★ 两个之前一直没用的元数据端点（比盲猜字段省一个数量级）**
+    - `GET /users/self/themes`：返回主题全量，含 **`requirements`、`multiplierDescription`、`recommendedDatasets`（带 id+name）**。`multiplierDescription` 直接写明 ×3 条件：**"Single Dataset Alphas … use at least one underutilized datafield"**。
+    - `GET /data-sets?region=&delay=&universe=`：返回该组合下**全部数据集**（AMR/TOP600 有 203 个），带 `fieldCount` / `alphaCount` / `userCount` / **`valueScore`**，按 `(-valueScore, userCount)` 排序即可直接找出"高价值 + 没人用"的料（如 AMR 的 `event_relation` ac=7/uc=3/v=7）。
+    ⇒ 挖新方向先看这两个端点，再决定要不要投字段筛。
+
+

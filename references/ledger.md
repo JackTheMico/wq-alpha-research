@@ -4856,3 +4856,86 @@ S 2.40  F 1.48  TO 30.9%  Ret 11.8%  DD 4.35%  margin 7.62bp
 
 脚本：`submit30.py`（逐条 submit_verified + 前置状态 + 成功后自动停止，避免连带 self 判死）、`verify30.py`（落盘判定书 + 主题 + ACTIVE 列表）、`quota30.py`；结果 `submit30_out.json`、`full_s30c_corr_v2.json`（提交后重算）。
 
+## §95 ★★★ 第 6 条落地：「换中性化」是绕过 PROD/SELF 的第二把刀（12-09 14:40，S31–S33 共 168 条）
+
+用户说"换个方向继续挖"。先试了两个新方向（都在 AMR 单数据集 / ASI Power Pool），**都是负结果**，最后靠"旧骨架换中性化"拿到第 6 条。
+
+### 先探到两条平台机制（`/users/self/themes` 端点，之前一直没用过）
+
+- **×3 倍率的真实条件**（`multiplierDescription` 原文）：`2X for Alphas that meet the theme requirements` / **`3X for Single Dataset Alphas that meet the theme requirements and use at least one underutilized datafield`**。⇒ 单数据集 + 低 alphaCount 字段 = ×3。这解释了前 5 条为什么都是 ×3。
+- 主题带 `recommendedDatasets`：AMR/D1 推荐 22 个数据集。`/data-sets?region=AMR&delay=1&universe=TOP600` 返回 **203 个数据集**，带 `valueScore`（价值分）× `userCount`（拥挤度），可直接排序找"高价值 + 没人用"的料。
+
+### 负结果 1：AMR 换数据集——finnews 情绪与 behavioral 行为学都不行
+
+| 数据集 | 字段 | 单因子最强 | 结论 |
+|---|---|---:|---|
+| `finnews_nlp_scores` | 105 MATRIX，cov 0.53，**ac≈0** | S −0.43（positive 情绪反向） | 16/16 全弱且 `CONCENTRATED_WEIGHT` FAIL（cov 0.53 只有半数股票有新闻），不可用 |
+| `behavioral_signals` | 7 VECTOR，cov 0.65 | **`consecutive_return_streak_length` S 1.71** / shape 0.88 / crc 0.78 / curv 0.67 | 有真信号，但 TO 52%~99% |
+| `other128` 高管绩效 | 14 VECTOR，cov 0.36 | CEO cash comp 0.43（TO 仅 0.97%） | 信号弱、cov 太低 |
+| `event_relation` | 12 VECTOR，cov 0.26~0.75 | relation_strength_general 0.39 | 不可用 |
+| `other83` 内部人交易 | 15 VECTOR，cov 0.5 | transaction_significance −0.55 | 一般 |
+
+**behavioral_signals 的死结**：组合后 2Y Sharpe 高达 2.00~2.35（很罕见），但全期 S 只有 1.39，且 TO 86.8% 超上限；降换手就丢信号——
+
+```
+C3a(STREAK+SHAPE+CRC)      S1.39  TO86.8%  2Y2.26
+D4b(四腿等权)               S1.02  TO69.3%  2Y2.00
+C3 + decay20               S0.94  TO35.4%  2Y1.73
+STREAK 单腿 w5→w20          S0.93→0.55  2Y 2.14→1.50
+C3 + decay60               S0.64  TO32.3%  2Y0.75
+```
+⇒ 这类「价格路径形态」因子的信息全在短周期，`ts_mean`/`decay` 平滑=直接杀信号；`hump` 早被 §84 证否（杀 rank 信号）。**AMR 的 0.70 TO 门槛与这类因子结构性不兼容。**
+
+### 负结果 2：ASI/D1 Power Pool——字段顶级但信号弱
+
+`/users/self/themes` 显示 ASI Power Pool（mult 1.0，奖金池 USD 15,000，12-20 截止），推荐 10 个数据集。ASI universe 只有 3 个：**TOP500 / MINVOL1M / MINVOL10M**（单字段端点枚举）。
+
+挖到的料质量极高：
+- `mmp_nlp_sentiment`：**521 个 MATRIX，cov 0.91~1.00，ac 1~4**（多语言新闻情绪，语义极正交：bullish/bearish 各 11、price_target 22、upgrade/downgrade 各 11、分级情绪 79）
+- `price_signal_dl`：28 个 MATRIX，cov 0.92，ac 1~3
+
+但 59 条单因子筛**全线弱**：MMP 最强 `max_bearish_topic_score` S −0.82、DL trend 7 条直接失败、`normalized_volume_indicator_6` 0.58；**2Y Sharpe 普遍 0.1~0.9**（AMR 同类筛能出 1.37）。⇒ 亚洲市场（中/日/韩文新闻）的 NLP 情绪映射到 TOP500 大盘股后几乎没有 alpha，暂不投入。
+
+### 正结果：换中性化破 PROD —— 同一表达式两种命运
+
+回到 S30C 已确认的强骨架（S2.2+），只改 `neutralization`，15 条 QUICK：
+
+| 中性化 | S 范围 | 2Y | SubU | 本地 SELF（对 5 条 ACTIVE） |
+|---|---|---:|---:|---:|
+| INDUSTRY（原） | 2.28 | 1.70 | 1.66 | 0.855 |
+| **SUBINDUSTRY** | **2.35~2.41** | 1.61~1.63 | 1.74~1.76 | 0.701~0.726 |
+| **STATISTICAL** | 2.03~2.07 | **1.95~2.19** | 1.24~1.38 | **0.436~0.586** |
+| MARKET | 1.46~1.55 | 1.42~1.62 | 0.98~1.18 | — |
+
+**提交实测（同一条 `Q4_d` 表达式）**：
+```
+xAVRqQnJ  INDUSTRY       → FAIL PROD_CORRELATION=0.7392
+QPOE7wqr  STATISTICAL    → ACTIVE ✅（一次通过）
+LLEk70ba  SUBINDUSTRY    → FAIL SELF_CORRELATION=0.7134   （S2.41/F1.90，最强）
+0mxzw1kp  SUBINDUSTRY    → FAIL SELF_CORRELATION=0.7365   （S2.35/F1.87）
+```
+⇒ **只有 STATISTICAL 是质变**：它把统计因子暴露（size/value/momentum 主成分）整体剥掉，PnL 与生产池/自己旧 alpha 的重叠部分被切掉，所以 PROD 与 SELF 同时掉到安全区；SUBINDUSTRY 只是切得更细的行业中性，相关结构不变，仍踩线。**换中性化的优先级应排在"换字段族"之后、"试提交"之前**——零成本（表达式不变）、见效最直接。
+
+### 落地 alpha（第 6 条 AMR）
+
+```
+QPOE7wqr  0.30*-1*rank(ts_backfill(price_to_smartest_estimate_ratio_year2_revenue,60))
+        + 0.25*rank(ts_backfill(global_percentile_score,60))
+        + 0.25*rank(ts_backfill(count_analyst_upward_revision_year_earnings_14d,60))
+        + 0.20*rank(ts_backfill(expected_surprise_quarter_earnings,60))
+AMR / TOP600 / d1 / **STATISTICAL** / trunc 0.08 / decay 0 / FULL
+S 2.07  F 1.24  TO 20.1%  Ret 7.21%  DD 6.78%  margin 7.17bp
+```
+checks 全关键项 PASS：`LOW_SHARPE 2.07`、`LOW_FITNESS 1.24`、`LOW_SUB_UNIVERSE_SHARPE 1.38`、`LOW_2Y_SHARPE 2.04`；`AMR/D1 Theme ×3.0` 命中。**注意 STATISTICAL 下 SubU 门槛是 1.1（INDUSTRY 时是 1.27）——门槛本身随设置变，不能按记忆比。**
+
+### 工程坑
+
+**`Cannot submit QUICK mode alphas`（400）**：QUICK 仿真出的 alpha 即使指标达标也**根本不能提交**，必须先 FULL 重跑同表达式拿到新的 alpha id。本轮 3 条 QUICK 候选全部因此提交失败（不消耗额度）。
+
+### 状态
+
+第 6 条达成，AMR ACTIVE = 6 条（j2o1vXZe / 783XjYY8 / vRZz35PG / N1L6JKRX / Wj3wX3Zk / QPOE7wqr），账号 ACTIVE 总数 50。提交后 STATISTICAL 同族清零（SELF 0.89~1.01），SUBI 两条已证死。额度 4930 → 4919。
+
+脚本：`themes_dump.py`（主题+推荐数据集）、`datasets_all.py`（203 数据集按 valueScore/userCount 排序）、`ds_fields.py` / `ds_struct.py` / `finnews_list.py`（AMR 陌生数据集字段）、`make_s31a.py` / `make_s31b.py`、`asi_enum.py` / `asi_fields.py` / `asi_struct.py` / `make_s32a.py`、`make_s33.py` / `make_full_s33.py`；结果 `themes.json`、`amr_datasets_all.json`、`ds_fields.json`、`asi_universes.json`、`asi_ds_fields.json`、`s31a/s31b/s32a/s33_results.json`、`full_s33_results.json`、`full_s33_corr.json`。
+
+
