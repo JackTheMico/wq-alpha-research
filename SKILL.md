@@ -74,15 +74,20 @@ python scripts/recommend_fields.py --region <region> --universe <universe>
 **未经用户在本轮对话中明确下达"提交"指令，禁止调用 `POST /alphas/{id}/submit`。**
 "混出候选""跑仿真""看看能不能过线"都不构成提交授权；也**禁止用提交去探测 `PROD_CORRELATION`**（即便 403 不消耗配额）。
 
-**每日提交配额（默认 1 条/天）**：
+**每日提交配额：硬上限 1 条/天，无任何自动例外。**
 
 1. 每个 BRAIN 自然日（API 返回的 `dateSubmitted` 字段为 **EST / UTC-5**，`-05:00` 后缀）**最多提交 1 条 alpha**。
    - **BRAIN 日界 = EST 00:00 = 北京时间 13:00 重置**。北京时间 00:00–12:59 提交的 alpha，BRAIN 都算前一天。
    - **计数必须直接解析 `dateSubmitted` 的日期字符串**（即 EST 日期部分），禁止用本地时区 / `Asia/Shanghai` 做换算。
-2. **例外**：当**可提交候选池达到两位数（≥ 10 条）**时，解除 1 条/天限制。
-   「可提交」口径 = 同时满足 `brain.gate_report(a, strict=True)` 为 True、`IS_LADDER_SHARPE` / `LOW_2Y_SHARPE` PASS、且与已 ACTIVE alpha 的日收益相关 < 0.7 的 `UNSUBMITTED` alpha。
+2. **没有"候选多就可以多提交"的例外**（2026-12-09 教训：把"候选池 ≥10 条"当自动解锁条件，导致同日提交 2 条）。
+   一天只有 1 个名额，**候选再多也只是在同一天里挑一条最好的**；下一条必须等下一个 BRAIN 日。
+   任何超出 1 条/天的动作，必须由**用户在当轮对话里显式说"今天再提交一条"**，
+   并在命令里显式加 `--force-daily-limit`（脚本默认拒绝）。
 3. **计数口径**：提交前先按 `dateSubmitted` 的 EST 日期部分统计"今日已提交条数"，满额即停，不得跨日预支。
 4. **交互要求**：每次提交前把候选清单（alpha_id / S / F / TO / 自相关）与"今日剩余额度"报给用户确认，提交后回报判定结果。
+5. **机器闸门（不可绕过）**：`scripts/submit_alpha.py` 在发出任何提交请求前先跑 `today_submissions()`，
+   满额直接 `sys.exit(3)`；读不到今日提交数时 `sys.exit(2)` 保守中止。
+   **禁止绕过该脚本直接 `POST /alphas/{id}/submit`**，也禁止为"省事"临时改写闸门。
 
 违反此条 = 越权操作，必须先回滚认知（说明已提交了什么）再继续。
 
