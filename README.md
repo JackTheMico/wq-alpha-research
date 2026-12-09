@@ -97,7 +97,8 @@ wq-alpha-research/
 │   ├── wq_api.py            # shared BRAIN client (auth, multi-sim, rate limits, recordsets)
 │   ├── preflight.py         # pre-submit gate: GO / NO-GO before burning a submit quota
 │   ├── simulate_batch.py    # batch simulate / optional submit, with dedup cache + concurrent batches
-│   ├── gen_matrix.py        # expand atoms x skeletons x axes into hundreds of variants (quota driver)
+│   ├── sim_drain.py         # **quota drainer**: auto-loops rounds until the daily 5000 is spent
+│   ├── gen_matrix.py        # expand atoms x skeletons x axes into thousands of variants (quota driver)
 │   ├── static_check.py      # pre-simulation checks: field crowding, rationale
 │   ├── recommend_fields.py  # low-crowding field recommendation
 │   ├── evolve_skill.py      # self-evolution: diff alphas, correlations, lesson snippets
@@ -200,6 +201,17 @@ default way to spend the daily 5000-simulation quota:
 ```bash
 python scripts/gen_matrix.py --plan plan.json --budget 600 --out variants.json
 python scripts/gen_matrix.py --plan plan.json --budget 600 --run --concurrency 4 --quick  # generate + run
+```
+
+Drain the whole daily quota in one command. `sim_drain.py` loops round after round — pick unseen
+variants, simulate, read back the real `remaining`, keep going — until the quota is gone, the plan
+pool is exhausted, or `--max-hours` hits. It never submits anything:
+
+```bash
+python scripts/sim_drain.py --plan plan.json --floor 100 \
+    --concurrency 8 --round-cap 640 --quick --max-hours 8 --workdir .
+python scripts/sim_drain.py --plan plan.json --shard 1/2      # two sessions, disjoint halves
+python scripts/sim_drain.py --status                          # today's utilization ledger
 ```
 
 Preview skill evolution output without modifying files:

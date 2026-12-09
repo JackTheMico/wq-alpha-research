@@ -93,24 +93,32 @@ python scripts/recommend_fields.py --region <region> --universe <universe>
 
 ---
 
-## ⚠️ 硬性声明 ④：每天 5000 次仿真额度，必须跑满（不是"能跑多少跑多少"）
+## ⚠️ 硬性声明 ④：每天 5000 次仿真额度，跑满才算收工（2026-12-09 升级为可执行 Loop）
 
 **提交额度是稀缺的（1 条/天），仿真额度是廉价且每日清零的（5000 条/天）。两者必须分开对待。**
 
-**默认行为（无需用户再提醒）**：
+**从 2026-12-09 起，"跑满"不靠自觉，靠 `scripts/sim_drain.py` 这个循环。**
+默认工作方式（无需用户再提醒）：
 
-1. **不许手写变体铺量**。任何超过 20 条的挖掘，一律用 `scripts/gen_matrix.py` 展开
-   「原子腿 × 骨架 × 参数轴」，再交给 `simulate_batch.py` 跑。
-2. **不许串行跑大批**。`--batch-size 10 --concurrency 4` 是默认值（在飞 40 条）；
-   白天打满可用 `--concurrency 8`（在飞 80 条）。传 `--concurrency 1` 只用于排障。
-3. **每轮以"额度预算"组织，而不是以"变体数量"组织**。开工先读
-   `brain.remaining_simulations`，用 `--target` / `--min-quota` 把当天额度切成
-   300–800 条一轮的批次，跑到接近 0 为止。
-4. **报告口径**：500 条结果只报「过闸门的」+「按 Fitness 排序前 10」，
-   不要把原始指标全表贴给用户。
+1. **每次挖掘会话的第一动作是「排空」，不是"写几条表达式跑跑看"。**
+   一次性把 plan 铺足够大（几份 plan 也行），然后交给排空器：
+   ```bash
+   python scripts/sim_drain.py --plan <plan.json> --floor 100 \
+       --concurrency 8 --round-cap 700 --quick --workdir <本次工作目录>
+   ```
+   它会**自己一轮接一轮地跑**：选没跑过的变体 → 调 simulate_batch → 读回真实 remaining
+   → 不够就继续，直到 `remaining ≤ --floor`、池子跑空、或到 `--max-hours`。
+   人不需要守着，也不需要每轮手敲命令。
+2. **会话结束前必须交一张利用率账**：`python scripts/sim_drain.py --status`。
+   当日利用率 < 90% = 没干完 —— 要么继续跑，要么明确写出为什么跑不动
+   （池子跑空 / 撞 30 次每分钟请求闸门 / 平台限速），不许含糊收工。
+3. **不许"跑一轮 300 条就收工"**。一轮只是 1/6 天。目标是把手里的 remaining 打到 ≤100。
+4. **报告口径**：500 条结果只报「过闸门的」+「按 Fitness 排序前 10」，不要把原始指标全表贴给用户。
+5. **提交与仿真彻底解耦**：排空器**没有** `--submit`。提交仍然每天 1 条，必须过
+   `scripts/submit_alpha.py` 闸门（声明 ③ 不变）。
 
-**为什么这条要单独立法**：2026-12 之前的实际利用率不到 10%（每轮 20–40 条、
-串行跑完就收工）。额度不累积、不结转，**留着就是纯损失**；
+**为什么这条要单独立法**：2026-12 之前的实际利用率不到 20%（每轮 300–600 条、
+手工管批次、跑完一轮就以为收工了）。额度不累积、不结转，**留着就是纯损失**；
 而"怕烧额度所以少跑"是彻头彻尾的误解 —— 真正的风险是撞 `PROD_CORRELATION`，
 那要用 `GET /alphas/{id}/correlations/prod` 预筛，不是靠少跑。
 
@@ -130,9 +138,11 @@ python scripts/recommend_fields.py --region <region> --universe <universe>
 | 你要做什么 | 去哪 |
 |---|---|
 | **开工第一步：确认主题与倍率** | `python scripts/preflight.py --themes` → 本文件 §8.5 |
-| **一次铺出几百条变体（跑满额度必用）** | `python scripts/gen_matrix.py --plan plan.json --budget 600` → 本文件 §8.6 |
-| **把 5000 次/天的额度跑满** | 本文件 §8.6（吞吐算术 / 日程 / 分诊口径） |
-| **批量跑仿真（并发 + 额度预算 + 增量落盘）** | `python scripts/simulate_batch.py --file v.json --concurrency 4 --target 600 --jsonl run.jsonl` |
+| **把 5000 次/天的额度跑满（默认动作）** | `python scripts/sim_drain.py --plan plan.json --floor 100 --concurrency 8 --quick` → 本文件 §8.6 |
+| **看今天到底跑了多少 / 交利用率账** | `python scripts/sim_drain.py --status` → 本文件 §8.6.1 |
+| **写 plan（唯一的人工环节）** | `python scripts/gen_matrix.py --plan plan.json --dry-run` 先看展开规模 → 本文件 §8.6.4 |
+| **一次铺出几百条变体** | `python scripts/gen_matrix.py --plan plan.json --budget 0 --out v.json` → 本文件 §8.6.4 |
+| **批量跑仿真（并发 + 额度预算 + 增量落盘）** | `python scripts/simulate_batch.py --file v.json --concurrency 8 --target 700 --jsonl run.jsonl` |
 | **在主题内挖 ATOM / 选骨架 / 压相关** | 本文件 §8.5 |
 | **判一条表达式的阶数、查跨阶污染** | `python scripts/stage_check.py "<expr>"` → 本文件 §13 |
 | **该不该上三阶 / 该删哪一层** | 本文件 §13.4 |
@@ -172,12 +182,14 @@ python scripts/recommend_fields.py --region <region> --universe <universe>
   │         ├── 分析师 ──→ group_rank + ts_rank, INDUSTRY/SUBINDUSTRY, decay=0–4
   │         ├── 技术 ────→ 高 decay(10–30) 或混合基本面降低换手
   │         └── 情绪 ────→ nanHandling=ON, 小窗口谨慎
-  ├── Step 1: 【铺量】写 plan → 一次展开几百条变体（零额度，§8.6）
-  │         python scripts/gen_matrix.py --plan plan.json --budget 600 --out v.json
-  ├── Step 2: 【跑满】并发 4 批 × 10 条 = 40 条在飞（§8.6）
-  │         python scripts/simulate_batch.py --file v.json --field-rationale-file v.rationale.json \
-  │             --quick --concurrency 4 --batch-size 10 --target 600 --jsonl run.jsonl
-  ├── Step 3: 【分诊】只看 SubU 比值 ≥0.532 / Fitness / TO，其余不看（§8.6.5）
+  ├── Step 1: 【铺量】写 plan → 一次展开几千条变体（零额度，§8.6.4）
+  │         python scripts/gen_matrix.py --plan plan.json --budget 0 --dry-run   # 先看规模
+  │         python scripts/gen_matrix.py --plan plan.json --budget 0 --out v.json
+  ├── Step 2: 【排空】一条命令跑到底，直到 remaining ≤ floor（§8.6.0）
+  │         python scripts/sim_drain.py --plan plan.json --floor 100 \
+  │             --concurrency 8 --round-cap 700 --quick --max-hours 6 --workdir .
+  │         ⚠️ 跑一轮就收工 = 没干完；结束前必须 `sim_drain.py --status` 交利用率账
+  ├── Step 3: 【分诊】只看 SubU 比值 ≥0.532 / Fitness / TO，其余不看（§8.6.6）
   ├── 提交被拒 ──→ 看判定书
   │    ├── PROD_CORRELATION FAIL ──→ **换族混腿**（§8.4：扫全字段 → 单腿 FULL 排序
   │    │                               → 正交族权重 25%→35% sweep → 双筛 → 依次提交）
@@ -719,13 +731,56 @@ FULL 只用来定稿；提交只在用户显式授权后做（文首声明 ③�
 
 ---
 
-## 8.6 额度纪律：每天 5000 次，跑满才算完成（2026-12 定稿）
+## 8.6 额度纪律：每天 5000 次，跑满才算完成（2026-12-09 定稿）
 
-**这一节是硬要求，不是建议。** 账号每日额度 5000 次（EST 日界 = 北京 13:00 重置），
-2026-12 之前的实际利用率不到 10% —— 每轮手写 20–40 条、串行跑完就收工，
-一天累计几百条。**瓶颈从来不是平台，是"手写变体"和"串行批次"。**
+**这一节是硬要求，不是建议。** 账号每日额度 5000 次（EST 日界 = 北京 13:00 重置）。
+历史利用率：2026-11 之前 <10%，2026-12 初 ~20%。瓶颈从来不是平台算力，而是
+**"手写/手管批次"** —— 一轮 300–600 条跑完人就以为收工了，剩下的 4000 多条当天清零蒸发。
 
-### 8.6.1 吞吐算术（先把上限算清楚）
+### 8.6.0 一条命令代替手工管批次：`scripts/sim_drain.py`
+
+```bash
+python scripts/sim_drain.py --plan <plan.json> [--plan2 ...] \
+    --floor 100 --concurrency 8 --round-cap 700 --quick \
+    --workdir <本次工作目录> [--max-hours 6]
+```
+
+它按「铺量 → 跑 → 读回 remaining → 不够就接着铺下一批没跑过的」循环，直到：
+
+| 停止条件 | 含义 |
+|---|---|
+| `remaining ≤ --floor` | **正常收工**：当天额度排空 |
+| 所有 plan 变体池跑空 | 需要写新 plan（换字段/换骨架/换轴），不是收工 |
+| `--max-hours` 到点 | 会话时间到了，记下进度，下次接着跑（缓存免费续跑） |
+| simulate_batch 非 0 退出 | 静态检查/阶数检查没过 → 按报错修 plan，别硬跑 |
+
+设计要点（改代码前必读）：
+- **每轮写小变体文件**（`round_NN.variants.json`，≤ `--round-cap` 条）。一次性把 5000 条塞进一个文件，只要有一条变体静态检查不过，整轮报销 —— 这是过去"跑一半全灭"的真凶；
+- **三重去重**：全局 `simulation_cache.jsonl`（payload sha256）+ 当天 `drain_state.json` 的已发 hash 集合 + 平台自己拒重。所以跨轮、跨会话、隔天重跑都**不会**把额度重复烧在同一条上；
+- **展开结果带缓存**（`--workdir/.expand_cache/`）：几千条 plan 的 stage_check 只算一次，第二轮起秒开；
+- **绝不提交**：没有 `--submit` 参数。提交走 `submit_alpha.py`（声明 ③）。
+
+### 8.6.1 每日验收标准（不给账不算完成）
+
+```bash
+python scripts/sim_drain.py --status        # 读 <workdir>/sim_ledger.jsonl
+```
+
+输出形如：
+
+```
+=== 每日仿真利用率（额度上限 5000/天，EST 日界 = 北京 13:00）===
+EST 日        轮次   发出   剩余    利用率    最好S  过闸  备注
+2026-12-09      8   4860     92       97%     1.61     4  额度已排空（剩 92 ≤ floor 100）
+```
+
+- **合格线：当日利用率 ≥ 90%**（4500 条以上）。低于此线要么继续跑，要么在报告里明确写出卡在哪。
+- 账本是 append-only 的 JSONL，每轮一行（`launched / remaining_after / rate_per_min / best_sharpe / gate_pass`），
+  它是"今天到底跑了多少"的**唯一事实来源** —— 平台只在仿真响应头里回 `X-Ratelimit-Remaining`，
+  GET 接口只有分钟级闸门，不记账就查不到当天用量。
+- `--status` 退出码：今天一条没跑 → 1。它可以直接当"会话结束前"的门禁。
+
+### 8.6.2 吞吐算术（先把上限算清楚）
 
 | 项 | 值 | 来源 |
 |---|---|---|
@@ -738,57 +793,82 @@ FULL 只用来定稿；提交只在用户显式授权后做（文首声明 ③�
 | **跑完 5000 条** | **并发 4 约 3.5–8 小时；并发 8 约 2–4 小时** | —— |
 
 ⇒ **一天跑完 5000 是可行的，但要把并发当默认、并且接受耗时波动。**
-纯串行（在飞 10）约 2.5–6 条/分钟，需要 14–30 小时 —— 注定跑不完，
-这就是过去额度"永远用不掉"的物理原因。
+纯串行（在飞 10）约 2.5–6 条/分钟，需要 14–30 小时 —— 注定跑不完。
 
 **另一个必须知道的闸门**：平台除了 5000 条仿真额度，还有 **30 次/分钟的 HTTP 请求上限**
-（`X-RateLimit-Limit-Minute: 30`）。所以**不能**靠"把所有未完成仿真每轮全量轮询"来提速 ——
-一批 10 条 × 每 5 秒一轮 = 120 次/分钟，直接撞死。`wait_many` 已改为
-**代表性轮询 + 一次性扇出**：只盯第一个 child 等终态，它完成后把剩余 child 并发 GET 一遍。
-请求量从 O(轮数 × 条数) 降到 O(轮数 + 条数)，实测 12 条规模下总请求 92 次（23 次/分钟）。
-**改这块代码时不要退回全量轮询。**
+（`X-RateLimit-Limit-Minute: 30`）。所以**不能**靠"把所有未完成仿真每轮全量轮询"来提速。
+`wait_many` 已改为**代表性轮询 + 一次性扇出**：只盯第一个 child 等终态，它完成后把剩余 child
+并发 GET 一遍。请求量从 O(轮数 × 条数) 降到 O(轮数 + 条数)，实测 12 条规模下总请求 92 次（23 次/分钟）。
+**改这块代码时不要退回全量轮询。** `simulate_batch.py` 每轮会打印
+`HTTP 请求 N 次（M 次/分钟）`：M > 30 就把 `--concurrency` 从 8 降回 4。
 
-### 8.6.2 三个必须同时成立的杠杆
+### 8.6.3 一个会话的完整流程（三步，别再拆成十几步）
 
-1. **铺量**：用 `gen_matrix.py` 把「原子腿 × 骨架 × 参数轴」展开。
-   一页 plan（4 条腿 × 4 骨架 × 若干轴）就是 400+ 条，写 plan 的成本和手写 20 条差不多。
-2. **并发**：`--concurrency 4`（实测 25 条/分钟，稳）～`8`（追求极限）。
-   `--batch-size` 一律用 10。脚本会自动把资源不足的批次对半拆开重试，不用手工降批。
-   每轮结束会打印 `HTTP 请求 N 次（M 次/分钟）`：**M 超过 30 就说明轮询在撞请求闸门，
-   要把 `--concurrency` 降回去**，否则时间全花在 429 退避上。
-3. **预算**：`--target N` 控制本轮烧多少、`--min-quota M` 留安全垫。
-   **不要一次 `--target 5000`** —— 中途断了会丢掉"跑到哪了"的信息；
-   用 300–800 一轮、`--jsonl` 增量落盘，重跑同一变体文件会命中 `--cache` 而**不重复烧额度**。
+**① 铺量（唯一的人工环节，5–10 分钟）**
+读 `recommend_fields.py` / 数据集字段池 → 写 plan（格式见 §8.6.4）。
+一份合格 plan 展开后应该 **5000–15000 条** —— 少于此数，一天烧不完；
+多于此数，第二天接着跑（缓存自动续）。
 
-### 8.6.3 推荐日程（把 5000 拆成可执行的轮次）
+**② 排空（一条命令，几小时，不需要人）**
+```bash
+python scripts/sim_drain.py --plan p.json --floor 100 --concurrency 8 \
+    --round-cap 700 --quick --max-hours 6 --workdir .
+```
 
-| 阶段 | 动作 | 预算 |
-|---|---|---|
-| ① 侦察 | 新族/新骨架 × 窄轴，`--budget 60`，看有没有 TO 与 S | 60–120 |
-| ② 扩轴 | 幸存骨架 × 全字段 × decay/neutralization 轴，`--budget 600` | 600–800 × 2–3 轮 |
-| ③ 精修 | 头部 10% × 更细的轴（窗口、权重、分组粒度），`--budget 300` | 300 × 3–4 轮 |
-| ④ 归档 | 收尾前把没跑完的合法变体跑完，把剩余额度清零 | 剩余 |
+**③ 分诊 + 记账（5 分钟）**
+按 §8.6.6 只看三道；`--status` 交利用率；过闸门的候选按 §9 走提交链路（**每人每天 1 条**）。
 
-一条硬规则：**当天结束时，`remaining_simulations` 应该接近 0。** 额度不累积、不结转，
-留着就是纯损失。
+### 8.6.4 怎么写 plan（决定铺量效率的唯一人工环节）
 
-### 8.6.4 反模式（做过就是错的）
+`gen_matrix.py` 吃的是「原子腿 × 骨架 × 参数轴」，写 plan 的时间约等于手写 20 条表达式，
+但产出是 400–15000 条。对照检查这四条，plan 就算合格：
 
-- ❌ 手写 20 条表达式就开跑 —— 用 `gen_matrix.py`，手写只用于侦察阶段。
-- ❌ `--concurrency 1` 或默认串行跑大批 —— 500 条要跑 3 小时以上。
-- ❌ 一条一条 `--expr` 跑 —— 每次都要重新登录、过静态检查、串行等。
-- ❌ 跑完不做分诊就贴一堆指标给用户 —— 500 条结果请只报「过闸门的」和「按 F 排序的前 10」。
-- ❌ 因为"怕烧额度"而少跑 —— 额度每天清零，不跑才是浪费。
-  **该怕的是撞 `PROD_CORRELATION`**，而那靠 `GET /alphas/{id}/correlations/prod` 预筛解决，不靠少跑。
-- ❌ **把 `alphaCount == 0` 当筛选门槛，只跑零字段** —— 免费确实省钱，但会把搜索空间压缩到
-  「最新上架的少数数据集」，牺牲的是字段质量。EUR 实测：655 个零字段全量扫描，能过门槛的只有 4 个
-  字段；放宽到 `≤80` 后光分析师估计值一类就多出 48 个字段（9 个不同财务口径）。**免费是加速器，不是替代品。**
-- ❌ **不写 `--nan-handling OFF` 就跑批** —— 脚本默认 ON，实测把同一条 alpha 从 S 1.83 压到 1.19。
-  凡是"结果整体偏低、批量都没过线"的批次，先回头查这个参数，别急着换字段。
+```json
+{
+  "defaults": {"region": "EUR", "universe": "TOPCS1600", "delay": 1,
+                "neutralization": "SUBINDUSTRY", "truncation": 0.08},
+  "atoms": {"CLV": "(close - low) / (high - low + close * 0.0001)",
+            "ATAN": "fnd17_atanbvps"},
+  "slot_pools": {"P": ["CLV"], "F": ["ATAN"]},
+  "skeletons": {
+    "N1": "group_neutralize(rank(group_mean({P}, 1, industry) - {P}), {G})",
+    "B1": "rank(0.6*rank(ts_backfill({F},60)) + 0.4*rank(ts_backfill({P},60)))"
+  },
+  "axes":          {"W": [5, 10, 20, 60], "G": ["industry", "subindustry", "country"]},
+  "settings_axes": {"decay": [0, 2, 4, 8]},
+  "rationale":     {"fnd17_atanbvps": "每股有形账面价值，衡量净资产被低估的程度"}
+}
+```
 
-### 8.6.5 分诊口径（500 条结果的唯一读法）
+1. **原子腿 6–25 条**，全部来自同一个数据集（主题 ×3 要求单数据集）或低拥挤池；
+   `blends` / `slot_pools` 负责把「主线腿 + 正交腿」的权重组合自动展开
+   （这是压 `PROD_CORRELATION` 的主力手段）。
+2. **骨架 6–20 个**，每个骨架至少跨一个 `ts_mean`/`ts_delta` 窗口轴 —— 窗口是最便宜的多样性来源。
+3. **`settings_axes` 只放 2 个轴**（`decay` + `neutralization`），再多就是浪费额度：
+   这两项对结果的影响远小于骨架与字段。**但价值/质量族不要加 neutralization=STATISTICAL**（会摧毁信号）。
+4. **`rationale` 必须覆盖所有非价量字段**，否则静态检查会把整批拦下。
+5. **复杂骨架要配 `--max-same-op`**：`rank(0.4*rank(a)+0.35*rank(b)+0.25*rank(c))` 有 4 个 `rank`，
+   默认上限 2 会把它当无意义嵌套拦掉。三层混合腿给 `--max-same-op 6 --max-complexity 14`。
 
-跑完先按这三道排序，其余一律不看：
+**先侦察再铺量**（只有在写不准 plan 时才需要这一步）：新族先用 `--round-cap 60` 跑一轮，
+确认这个族有 TO 与 S，再全轴铺量。反过来（直接铺 5000 条再看）只在你对这个族有先验时才可以。
+
+### 8.6.5 池子跑空了怎么办 / 多会话并行
+
+- **池子跑空 = 立刻写下一份 plan，不是收工。** 换维度优先级：
+  ① 同数据集**换骨架**（`ts_delta` ↔ `ts_rank` ↔ `group_*`）；② 换**窗口/decay**；
+  ③ 换**原子腿子集**（`alphaCount ≤ 500` 的常规池）；④ 换**数据集**（仍是主题内单数据集）。
+- **多会话并行**：两个会话各拿一片互不重叠的变体，吞吐直接翻倍：
+  ```bash
+  python scripts/sim_drain.py --plan p.json --shard 1/2   # 会话 A
+  python scripts/sim_drain.py --plan p.json --shard 2/2   # 会话 B
+  ```
+  `--shard i/n` 是**轮转切片**（`pool[i-1::n]`），每片都覆盖全部骨架与轴，不会变成"一片全是首个骨架"。
+- **同一个 plan 隔天重跑没问题**：已跑过的 payload 命中缓存，零额度跳过，自动从断点续。
+
+### 8.6.6 分诊口径（500 条结果的唯一读法）
+
+`sim_drain.py` 每轮已按这个口径打印，人工复核时按这三道排序，其余一律不看：
 
 1. **SubU 比值** = `LOW_SUB_UNIVERSE_SHARPE.value / LOW_SHARPE.value`，必须 ≥ **0.532**；
 2. **Fitness** ≥ 1.0（平台线），≥1.8 才算好；
@@ -796,45 +876,20 @@ FULL 只用来定稿；提交只在用户显式授权后做（文首声明 ③�
 
 `gate_report` 全绿的候选**不等于可提交**：`PROD_CORRELATION` 要另查（§8.4 / §9）。
 
-### 8.6.6 怎么写 plan（决定铺量效率的唯一人工环节）
+### 8.6.7 反模式（做过就是错的）
 
-`gen_matrix.py` 吃的是「原子腿 × 骨架 × 参数轴」，写 plan 的时间约等于手写 20 条表达式，
-但产出是 400–2000 条。对照检查这四条，plan 就算合格：
-
-```json
-{
-  "defaults": {"region": "EUR", "universe": "TOPCS1600", "delay": 1,
-                "neutralization": "SUBINDUSTRY", "truncation": 0.08},
-  "atoms": {
-    "CLV":  "(close - low) / (high - low + close * 0.0001)",
-    "ATAN": "fnd17_atanbvps",
-    "BANK": "bank_borrowings_total"
-  },
-  "blends": [{"name": "CLV_ATAN", "a": "CLV", "b": "ATAN",
-              "wa": [0.55, 0.65], "wb": [0.45, 0.35]}],
-  "skeletons": {
-    "N1": "group_neutralize(rank(group_mean({CLV}, 1, industry) - ts_mean({CLV}, {W})), {G})",
-    "N2": "group_neutralize(rank(ts_delta({CLV}, {W})), {G})"
-  },
-  "axes":          {"W": [3, 5, 10, 20], "G": ["country", "industry"]},
-  "settings_axes": {"decay": [0, 5, 10]},
-  "rationale":     {"fnd17_atanbvps": "每股有形账面价值，衡量净资产被低估的程度"}
-}
-```
-
-1. **原子腿 3–6 条**，全部来自 `recommend_fields.py` 的低拥挤池；`blends` 负责把
-   「主线腿 + 正交腿」的权重组合自动展开（这是压 `PROD_CORRELATION` 的主力手段）。
-2. **骨架 3–6 个**，每个骨架至少要跨一个 `ts_mean` 窗口轴 —— 窗口是最便宜的多样性来源。
-3. **`settings_axes` 只放 2 个轴**（`decay` + `neutralization`），再多就是浪费额度：
-   这两项对结果的影响远小于骨架与字段。
-4. **`rationale` 必须覆盖所有非价量字段**，否则静态检查会把整批拦下（脚本会提示）。
-
-**先侦察再铺量**：新族先用 `--budget 60` 跑一轮窄轴，确认这个族有 TO 与 S，
-再用全轴铺 600 条。反过来（先铺 600 条再看）会把额度烧在没有信号的族上。
-
-**缓存是免费续跑**：`--cache` 按 payload sha256 去重。同一份变体文件分两次跑、
-或昨天跑过今天又跑，命中缓存的部分**不消耗额度**。所以 `--target` 可以放心设小一点、
-多跑几轮，不用担心重复。
+- ❌ **跑一轮就收工**（历史最大浪费）。一轮 700 条 = 1/7 天，收工时 remaining 还有 4000 就是没干完。
+- ❌ 手写 20 条表达式就开跑 —— 用 `gen_matrix` / plan，手写只用于 60 条级别的侦察。
+- ❌ `--concurrency 1` 或默认串行跑大批 —— 500 条要跑 3 小时以上。
+- ❌ 一条一条 `--expr` 跑 —— 每次都要重新登录、过静态检查、串行等。
+- ❌ 把 5000 条塞进一个变体文件跑 —— 一条坏变体让整轮静态检查失败，全批报销。
+- ❌ 跑完不做分诊就贴一堆指标给用户 —— 只报「过闸门的」和「按 F 排序的前 10」。
+- ❌ 因为"怕烧额度"而少跑 —— 额度每天清零，不跑才是浪费。
+  **该怕的是撞 `PROD_CORRELATION`**，而那靠 `GET /alphas/{id}/correlations/prod` 预筛解决，不靠少跑。
+- ❌ **把 `alphaCount == 0` 当筛选门槛，只跑零字段** —— 免费确实省钱，但会把搜索空间压缩到
+  「最新上架的少数数据集」，牺牲的是字段质量。**免费是加速器，不是替代品。**
+- ❌ **不写 `--nan-handling OFF` 就跑批** —— 脚本默认 ON，实测把同一条 alpha 从 S 1.83 压到 1.19。
+  凡是"结果整体偏低、批量都没过线"的批次，先回头查这个参数，别急着换字段。
 
 ---
 
@@ -1580,3 +1635,26 @@ CAP = bucket(rank(cap), range="0,1,0.1")
     - q5−q1 多空价差反而更差（−0.84~0.42），价差放大了噪声。
     机理与 behavioral_signals 同一死法：**预测值每日重算 ⇒ 排序每日翻转 ⇒ 高换手**，而 TO 门槛 0.70 与 `ts_mean` 平滑会同时抹掉短周期信息。
     ⇒ 结论：**"预测收益"字段看着最像 alpha，实际是换手陷阱**；AMR 上可靠的仍是慢变基本面比率（model31/model26 类）。
+
+118. **★★★ 额度用不完的真因是「没有自动续跑」，不是额度不够——`sim_drain.py` 把它变成一个循环（2026-12-09 定稿）**
+    过去的循环是**人肉**的：写 plan → 跑一轮 300–600 条 → 看结果 → 收工。一天 5000 条里跑掉 300~1000 条，
+    剩下 4000+ 条在北京时间 13:00 清零蒸发。加并发、写更大的 plan 都治不了，因为**停止点是人的注意力**，不是平台。
+    `scripts/sim_drain.py` 把停止点交给数据：跑完一轮读回真实 `remaining`（`simulate_batch --quota-out` 回写，
+    因为额度只出现在**仿真响应头**里，GET 接口只有分钟级闸门），`remaining > floor` 就继续铺下一批**没跑过**的变体。
+    三个设计细节缺一不可：
+    - **每轮只写 ≤`--round-cap` 条的小变体文件**：一次性把 5000 条塞一个文件，一条变体静态检查失败就整轮报销（真凶）；
+    - **三重去重**（全局 payload 缓存 + 当天已发 hash + 展开缓存）：跨轮/跨会话/隔天重跑都不重复烧额度，所以"跑不完明天接着跑"是零成本的；
+    - **账本 `sim_ledger.jsonl` + `--status`**：平台不提供"今天用了多少"的查询接口，不记账就无法验收利用率。
+    ⇒ 硬规则：**会话结束前必须 `sim_drain.py --status`，利用率 < 90% 不算完成**。
+
+119. **★★ 静态检查会因为「区域没快照」整批拦下，而快照本来是能自动拉的（2026-12-09 修）**
+    `simulate_batch.py` 旧逻辑是 `if snapshot_exists(...) then load else field_lookup={}`，
+    于是新区域（如 AMR/TOP600/d1）第一次跑必然得到"字段不在本地快照中，无法验证拥挤度"，整批 0 条发出。
+    改为 `load_snapshot(..., brain=brain)` 自动从 `/data-fields` 分页拉一次并落盘到 `references/`；
+    拉取失败时退化为「跳过拥挤度校验」而不是拦截（`allow_unknown=True`）。
+    代价是一次性 ~3–5 分钟（30 次/分钟请求闸门 × 100 页），换来此后每次都能做拥挤度预筛。
+
+120. **★ `--shard i/n` 是并行排空的关键，但必须是轮转切片而不是连续切片（2026-12-09）**
+    两个会话同时排空时，若按连续区间切（`pool[:n/2]` / `pool[n/2:]`），第一片会全是最靠前的骨架，
+    多样性塌掉；用 `pool[i-1::n]` 轮转切片，每片都覆盖全部骨架与轴取值。
+    `gen_matrix.py --shard 1/2` 与 `sim_drain.py --shard 1/2` 都按这个语义实现。

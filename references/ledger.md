@@ -5048,3 +5048,37 @@ rank(0.400*-1*rank(ts_backfill(market_to_sales_ratio_last_quarter,60))
 **脚本**：`ds_rank.py` / `ds_themed.py`（数据集按价值与拥挤度排序）、`field_meta.py` / `themes_val.py`（字段元数据与 themes 语义）、`verify_ds.py`（核实 ACTIVE 字段的数据集归属）、`amr_ds_struct.py` / `grp31.py`（字段语义分组）、`make_s41a~s41d.py` / `make_s42a.py`、`make_full_s41.py` / `make_full_s41d.py`、`tri_s42.py`（编号 tag 反查字段名）、`check_detail.py`（打印 MATCHES_THEMES 明细）。
 **产物**：`ds_fields_amr.json`（5 个数据集 2110 字段）、`s41a~s41d_results.json`、`s42a_results.json`、`full_s41/full_s41d_results.json`、`full_s41_all_corr.json`。
 **额度** 4791 → 4667。
+
+## §99 ★★★ 额度排空器 `sim_drain.py`：把「每天 5000 条」从口号变成循环（2026-12-09）
+
+**问题**：§96–§98 的挖掘方式都是「写 plan → 跑一轮 300–600 条 → 分诊 → 收工」。
+一天下来 1000 条以内，`remaining` 还剩 4000+，13:00（北京）一到清零。加并发、加变体数量都没用，
+因为**停止点是人的注意力**：没人守着，就不会有第二轮。
+
+**改动（技能层，非实验结论）**：
+1. 新增 `scripts/sim_drain.py` —— 排空器。循环：选没跑过的变体 → `simulate_batch` → 读回 `remaining`
+   → 不够就继续。停止条件只有四个：`remaining ≤ --floor`、所有 plan 变体池跑空、
+   `--max-hours` 到点、`simulate_batch` 非 0 退出。**没有 `--submit`**，提交与仿真彻底解耦。
+2. `simulate_batch.py` 新增 `--quota-out`：把 `remaining / limit / launched / elapsed` 写成 JSON。
+   必要性：平台只在**仿真请求的响应头**里回 `X-Ratelimit-Remaining`，GET 接口只有分钟级闸门
+   （`/users/self`、`/users/self/alphas?limit=1` 实测都没有日额度头），所以额度只能跑完一批才知道。
+3. `sim_drain.py` 自带账本 `sim_ledger.jsonl`（每轮一行）+ `--status` 汇总当日利用率。
+   **平台不提供「今天用了多少」的查询接口**，不记账就无法验收利用率。
+4. `simulate_batch.py` 的静态检查改为**自动拉字段快照**（`load_snapshot(..., brain=brain)`）：
+   旧逻辑 `if snapshot_exists(...) else field_lookup={}` 会让新区域第一次跑就整批被
+   「字段不在本地快照中」拦下；拉取失败则退化为跳过拥挤度校验，而不是拦截整批。
+5. `gen_matrix.py` 新增 `--shard i/n`（**轮转切片** `pool[i-1::n]`，不是连续切片）与 `--sample-seed`：
+   两个会话并行排空时各拿一半，互不重叠且每片都覆盖全部骨架。
+
+**踩到的坑（已修）**：
+- 平台 `remaining` 头**滞后/不降**：跑完 2 条仍报 5000。⇒ 改为「响应头 vs 本地账本」双轨对账取更保守值，
+  只有当响应头比本地账本高出 50 条以上才判定为「新额度窗口」并以平台为准。
+- AMR/TOP600/d1 字段快照首次拉取**命中 10000 条 API 上限**（model31 字段全排在 10000 名之后，拉不到），
+  于是用 `ds_fields_amr.json` 的数据集元数据补全（+1493 条 → 11493 条），
+  否则 model31 整族会被判「未知字段」。
+- AMR/TOP600/d1 首次拉快照耗时约 **4.5 分钟**（30 次/分钟请求闸门 × ~200 页）。
+
+**首个大轮**：`amr_m31_quality.plan.json` = 24 个 model31 原子腿（全是 `alphaCount=0`）×
+20 个骨架 × W[5,10,20,60] / G[industry,subindustry,sector,country] / decay[0,2,4,8]
+→ 展开 **5628 条**，AMR/TOP600/d1/INDUSTRY/trunc0.08，QUICK 模式，`--concurrency 8 --round-cap 640`。
+

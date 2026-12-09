@@ -1,0 +1,573 @@
+#!/usr/bin/env python3
+"""额度排空器：一次会话把当天 5000 次仿真额度跑到地板，而不是跑几十条就收工。
+
+为什么需要它
+------------
+SKILL §8.6 早就写了「每天 5000 条必须跑满」，但落地方式一直没变：
+人工写一份 plan → 跑一轮 300–600 条 → 收工。一天累计几百到一千条，利用率 5%–20%。
+缺的不是额度、也不是 plan，而是**一个会自动接着跑的循环**：
+一轮结束立刻读真实 remaining，接着铺下一批**没跑过**的变体，
+直到 remaining 落到 --floor 以下。手工做这件事要人守着，所以永远做不到。
+
+它做什么
+--------
+1. 吃一份或多份 plan.json（`gen_matrix` 格式），展开成变体池（展开结果带缓存，第二轮起秒开）；
+2. 用**去重缓存 + 本会话已发集合**剔除跑过的 payload，绝不把额度重复烧在同一条上；
+3. 每轮只取 `--round-cap` 条写成小变体文件 —— 小文件才能让「一条坏变体」不至于毁掉整轮；
+4. 子进程调 `simulate_batch.py`，复用它全部闸门（阶数检查 / 静态检查 / 并发 / jsonl 落盘）；
+5. 读回 `--quota-out` 的真实 `remaining`，决定继续还是收工；
+6. 每轮追加一行账本（`--ledger`），`--status` 汇总当天利用率。
+
+**它绝不提交。** 没有 `--submit`，也不解析提交结果。提交是另一件事，受
+「每天 1 条」的硬闸门管（`scripts/submit_alpha.py`）。
+
+典型用法
+--------
+    # 打满今天：remaining 掉到 100 以下才停，最多跑 6 小时
+    python scripts/sim_drain.py --plan amr_m31.plan.json --floor 100 \\
+        --concurrency 8 --round-cap 700 --max-hours 6 --quick
+
+    # 两个会话并行排空：各拿一半互不重叠的变体（轮转切片，不会撞车）
+    python scripts/sim_drain.py --plan p.json --shard 1/2
+    python scripts/sim_drain.py --plan p.json --shard 2/2
+
+    # 只看今天跑了多少（不发任何仿真）
+    python scripts/sim_drain.py --status
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import random
+import subprocess
+import sys
+import time
+import zlib
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from gen_matrix import expand, filter_and_dedupe, load_plan  # noqa: E402
+from simulate_batch import build_payloads  # noqa: E402
+from wq_api import CONSULTANT_THRESHOLDS, SimulationCache  # noqa: E402
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+SKILL_DIR = SCRIPT_DIR.parent
+EST = timezone(timedelta(hours=-5))  # BRAIN 日界按 EST（北京 13:00 重置）
+DAILY_LIMIT = 5000
+
+
+# --------------------------------------------------------------- 时间 / 账本
+def est_now() -> datetime:
+    return datetime.now(timezone.utc).astimezone(EST)
+
+
+def est_date() -> str:
+    return est_now().strftime("%Y-%m-%d")
+
+
+def append_ledger(path: Path, rec: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")
+
+
+def read_ledger(path: Path) -> list[dict[str, Any]]:
+    if not path.is_file():
+        return []
+    rows: list[dict[str, Any]] = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            rows.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+    return rows
+
+
+def print_status(ledger_path: Path, days: int = 3) -> int:
+    rows = read_ledger(ledger_path)
+    if not rows:
+        print(f"账本为空（{ledger_path}）——今天还没跑过仿真。")
+        return 1
+    by_day: dict[str, list[dict[str, Any]]] = {}
+    for r in rows:
+        by_day.setdefault(r.get("est_date", "?"), []).append(r)
+    print(f"=== 每日仿真利用率（额度上限 {DAILY_LIMIT}/天，EST 日界 = 北京 13:00）===")
+    print(f"{'EST 日':<12}{'轮次':>5}{'发出':>7}{'剩余':>7}{'利用率':>9}{'最好S':>8}{'过闸':>6}  备注")
+    for day in sorted(by_day)[-days:]:
+        rs = [r for r in by_day[day] if r.get("kind") != "summary"]
+        launched = sum(int(r.get("launched") or 0) for r in rs)
+        rem_values = [r.get("remaining_after") for r in rs if r.get("remaining_after") is not None]
+        rem = rem_values[-1] if rem_values else None
+        best_s = max((r.get("best_sharpe") or 0) for r in rs) if rs else 0
+        gate = sum(int(r.get("gate_pass") or 0) for r in rs)
+        util = f"{launched / DAILY_LIMIT:.0%}"
+        note = rs[-1].get("stop_reason") or "" if rs else ""
+        print(
+            f"{day:<12}{len(rs):>5}{launched:>7}"
+            f"{(rem if rem is not None else '-'):>7}{util:>9}{best_s:>8.2f}{gate:>6}  {note}"
+        )
+    today_rows = by_day.get(est_date(), [])
+    today_launched = sum(int(r.get("launched") or 0) for r in today_rows)
+    print(f"\n今天（{est_date()}）已发 {today_launched} 条，利用率 {today_launched / DAILY_LIMIT:.0%}")
+    if today_launched < DAILY_LIMIT * 0.9:
+        print(f"⚠️ 未达标：还差 ~{int(DAILY_LIMIT * 0.9) - today_launched} 条才到 90%。"
+              "继续跑（额度不累积，留着就是纯损失）。")
+    return 0
+
+
+# --------------------------------------------------------------- 展开 / 缓存
+def overrides_from(defaults: dict[str, Any], quick: bool) -> dict[str, Any]:
+    ov: dict[str, Any] = {}
+    for key in ("region", "universe", "delay", "neutralization", "truncation"):
+        if defaults.get(key) is not None:
+            ov[key] = defaults[key]
+    if quick:
+        ov["simulationMode"] = "QUICK"
+    return ov
+
+
+def expand_cached(
+    plan_path: Path,
+    *,
+    shard: str | None,
+    overrides: dict[str, Any],
+    cache_dir: Path,
+    max_complexity: float,
+    max_same_op: int,
+) -> list[dict[str, Any]]:
+    """展开 plan 并给每条算出 payload hash（用于跳过跑过的），结果按签名落盘复用。
+
+    没有这层缓存的话，每轮都要重跑一遍 stage_check —— 几千条 plan 每轮多花几分钟。
+    """
+    sig = json.dumps(
+        {
+            "plan": str(plan_path),
+            "mtime": plan_path.stat().st_mtime,
+            "shard": shard,
+            "overrides": overrides,
+            "max_complexity": max_complexity,
+            "max_same_op": max_same_op,
+        },
+        sort_keys=True,
+    )
+    digest = f"{zlib.crc32(sig.encode()):08x}"
+    cache_path = cache_dir / f"expand_{plan_path.stem}_{digest}.json"
+    if cache_path.is_file():
+        try:
+            return json.loads(cache_path.read_text(encoding="utf-8"))["variants"]
+        except (json.JSONDecodeError, KeyError):
+            pass
+
+    plan = load_plan(plan_path)
+    raw = expand(plan)
+    kept, _stats = filter_and_dedupe(
+        raw, max_complexity=max_complexity, max_same_op=max_same_op
+    )
+    pool = list(kept)
+    if shard:
+        try:
+            idx_s, n_s = str(shard).split("/")
+            idx, n = int(idx_s), int(n_s)
+        except ValueError:
+            raise SystemExit("--shard 格式应为 i/n（如 1/2）")
+        if n < 1 or not (1 <= idx <= n):
+            raise SystemExit("--shard 参数越界：需 1 ≤ i ≤ n")
+        pool = pool[idx - 1 :: n]
+
+    # 固定种子打乱：每轮从「打乱后的顺序」上顺次取，冷启动的骨架/字段不会永远排在最前
+    rnd = random.Random(zlib.crc32(f"{plan_path}|{shard}".encode()))
+    rnd.shuffle(pool)
+
+    items = [(v["name"], {"expression": v["expression"], **v["settings"]}) for v in pool]
+    built = build_payloads(items, overrides)
+    variants = [
+        {
+            "name": v["name"],
+            "expression": v["expression"],
+            "settings": v["settings"],
+            "hash": SimulationCache.hash_payload(p),
+        }
+        for v, (_, p) in zip(pool, built)
+    ]
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    cache_path.write_text(
+        json.dumps({"variants": variants, "pool": len(pool)}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    return variants
+
+
+def load_cache_hashes(path: Path) -> set[str]:
+    """直接读缓存文件取 hash 集合：比逐条 cache.get(payload) 快得多。"""
+    if not path.is_file():
+        return set()
+    hashes: set[str] = set()
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            hashes.add(json.loads(line)["alpha_hashed"])
+        except (json.JSONDecodeError, KeyError):
+            continue
+    return hashes
+
+
+# --------------------------------------------------------------- 分诊
+def triage(results_path: Path, thresholds: dict[str, Any], top_n: int = 10) -> dict[str, Any]:
+    """按 SKILL §8.6.5 口径只看三道：过闸门 / Fitness / 换手。"""
+    try:
+        rows = json.loads(results_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {"n": 0, "scored": 0, "gate_pass": 0, "best_sharpe": 0.0,
+                "best_fitness": 0.0, "top": [], "gate_rows": []}
+    fresh = [r for r in rows if not r.get("cached")]
+    scored: list[dict[str, Any]] = []
+    for r in fresh:
+        m = r.get("metrics") or {}
+        s, f = m.get("sharpe"), m.get("fitness")
+        to = m.get("turnover")
+        if s is None:
+            continue
+        scored.append(
+            {
+                "name": r.get("name"),
+                "alpha_id": r.get("alpha_id"),
+                "sharpe": s,
+                "fitness": f,
+                "turnover": to,
+                "gate_ok": bool(r.get("gate_ok")),
+                "expression": r.get("expression"),
+            }
+        )
+    scored.sort(key=lambda x: (x["fitness"] or 0, x["sharpe"] or 0), reverse=True)
+    gate_pass = [x for x in scored if x["gate_ok"]]
+    return {
+        "n": len(fresh),
+        "scored": len(scored),
+        "gate_pass": len(gate_pass),
+        "best_sharpe": max((x["sharpe"] or 0) for x in scored) if scored else 0.0,
+        "best_fitness": max((x["fitness"] or 0) for x in scored) if scored else 0.0,
+        "top": scored[:top_n],
+        "gate_rows": gate_pass[:top_n],
+    }
+
+
+def print_triage(label: str, t: dict[str, Any], thresholds: dict[str, Any]) -> None:
+    print(f"\n--- 分诊 [{label}] ---")
+    print(
+        f"本轮 {t['n']} 条 / 有指标 {t.get('scored', 0)} 条 / 过本地闸门 {t['gate_pass']} 条 / "
+        f"最高 S={t['best_sharpe']:.2f} F={t['best_fitness']:.2f}"
+        f"（线 S≥{thresholds['sharpe']} F≥{thresholds['fitness']}）"
+    )
+    show = t["gate_rows"] or t["top"][:5]
+    if not show:
+        print("  （本批无有效指标）")
+        return
+    print(f"  {'名称':<34}{'alpha':<10}{'S':>6}{'F':>6}{'TO':>7}  过闸")
+    for row in show:
+        to = row.get("turnover")
+        print(
+            f"  {str(row['name'])[:33]:<34}{str(row['alpha_id'] or '-'):<10}"
+            f"{row['sharpe']:>6.2f}{(row['fitness'] or 0):>6.2f}"
+            f"{(to if to is not None else 0):>7.1%}  {'✅' if row['gate_ok'] else ''}"
+        )
+
+
+# --------------------------------------------------------------- 主循环
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="把当天仿真额度跑到地板（自动多轮续跑，绝不提交）")
+    ap.add_argument("--plan", action="append", default=None,
+                    help="plan JSON（可重复；按顺序消耗，前面的池子空了自动切下一个）")
+    ap.add_argument("--plan-dir", default=None, help="目录下所有 *.plan.json 按名字顺序使用")
+    ap.add_argument("--workdir", default=".", help="变体 / 结果 / 状态文件落地目录")
+    ap.add_argument("--ledger", default=None, help="每日额度账本（默认 <workdir>/sim_ledger.jsonl）")
+    ap.add_argument("--cache", default=str(SKILL_DIR / "simulation_cache.jsonl"),
+                    help="去重缓存路径（默认用 skill 目录里的全局缓存）")
+    ap.add_argument("--jsonl", default=None, help="simulate_batch 的增量落盘（默认 <workdir>/drain.jsonl）")
+    ap.add_argument("--floor", type=int, default=100,
+                    help="剩余额度低于该值即认为当天跑完（默认 100）")
+    ap.add_argument("--round-cap", type=int, default=700,
+                    help="每轮最多花多少条（默认 700；小轮次才好断点续跑）")
+    ap.add_argument("--max-rounds", type=int, default=20, help="最多跑几轮（默认 20）")
+    ap.add_argument("--max-hours", type=float, default=0, help="最多跑多少小时（0 = 不限）")
+    ap.add_argument("--concurrency", type=int, default=8,
+                    help="并发批次数（默认 8 = 在飞 80 条；撞 30 次/分钟请求闸门就降到 4）")
+    ap.add_argument("--batch-size", type=int, default=10)
+    ap.add_argument("--quick", action="store_true", help="QUICK 模式（挖掘阶段必用：快 3–5 倍）")
+    ap.add_argument("--shard", default=None, help="轮转切片 i/n，多会话并行排空时各拿一片")
+    ap.add_argument("--sample-seed", type=int, default=None,
+                    help="覆盖默认的「固定打乱种子」，让今天先跑的变体与昨天不同")
+    ap.add_argument("--allow-crowded", action="store_true", help="透传 simulate_batch 的拥挤度豁免")
+    ap.add_argument("--allow-unknown-field", action="store_true")
+    ap.add_argument("--max-complexity", type=float, default=8.0)
+    ap.add_argument("--max-same-op", type=int, default=2)
+    ap.add_argument("--dry-run", action="store_true", help="只展开+选批，不发仿真")
+    ap.add_argument("--status", action="store_true", help="只汇总今日账本，不发仿真")
+    args = ap.parse_args(argv)
+
+    workdir = Path(args.workdir).expanduser().resolve()
+    workdir.mkdir(parents=True, exist_ok=True)
+    ledger_path = Path(args.ledger).expanduser().resolve() if args.ledger else workdir / "sim_ledger.jsonl"
+
+    if args.status:
+        return print_status(ledger_path)
+
+    plan_paths: list[Path] = [Path(p).expanduser().resolve() for p in (args.plan or [])]
+    if args.plan_dir:
+        plan_paths += sorted(Path(args.plan_dir).expanduser().resolve().glob("*.plan.json"))
+    if not plan_paths:
+        ap.error("需要 --plan 或 --plan-dir（否则没有变体可铺）")
+    missing = [str(p) for p in plan_paths if not p.is_file()]
+    if missing:
+        ap.error(f"plan 不存在：{missing}")
+
+    print(f"=== 排空开始 {est_now():%Y-%m-%d %H:%M} EST（{est_date()}）===")
+    print(f"plan: {', '.join(p.name for p in plan_paths)}")
+    print(f"目标: 剩余额度 ≤ {args.floor} 才收工；每轮 ≤ {args.round_cap} 条；"
+          f"并发 {args.concurrency} 批 × {args.batch_size} = {args.concurrency * args.batch_size} 条在飞")
+
+    # 门槛按 delay 选（BRAIN 的 D0/D1 门槛差一档）；本账号是顾问级
+    delay_for_th = int((load_plan(plan_paths[0]).get("defaults") or {}).get("delay", 1))
+    thresholds = CONSULTANT_THRESHOLDS[1 if delay_for_th == 1 else 0]
+
+    cache_path = Path(args.cache).expanduser().resolve()
+    jsonl_path = Path(args.jsonl).expanduser().resolve() if args.jsonl else workdir / "drain.jsonl"
+    drain_state_path = workdir / "drain_state.json"
+    state = json.loads(drain_state_path.read_text(encoding="utf-8")) if drain_state_path.is_file() else {}
+    # 本会话（其实是当天）已发过的 hash：即使全局缓存文件写入滞后，也不会重复烧额度
+    launched_hashes: set[str] = set(state.get("launched_hashes") or [])
+
+    t_start = time.time()
+    remaining: int | None = None
+    total_launched = 0
+    stop_reason = ""
+    round_no = 0
+    plan_i = 0
+
+    while round_no < args.max_rounds:
+        if args.max_hours and (time.time() - t_start) / 3600 >= args.max_hours:
+            stop_reason = f"到时间上限 {args.max_hours}h"
+            break
+        if remaining is not None and remaining <= args.floor:
+            stop_reason = f"额度已排空（剩 {remaining} ≤ floor {args.floor}）"
+            break
+
+        # ---- 选下一个还有新变体的 plan ----
+        picked = None
+        while plan_i < len(plan_paths):
+            plan_path = plan_paths[plan_i]
+            plan = load_plan(plan_path)
+            ov = overrides_from(plan.get("defaults") or {}, args.quick)
+            variants = expand_cached(
+                plan_path,
+                shard=args.shard,
+                overrides=ov,
+                cache_dir=workdir / ".expand_cache",
+                max_complexity=args.max_complexity,
+                max_same_op=args.max_same_op,
+            )
+            done = load_cache_hashes(cache_path) | launched_hashes
+            fresh = [v for v in variants if v["hash"] not in done]
+            if fresh:
+                if args.sample_seed is not None:
+                    random.Random(args.sample_seed + round_no).shuffle(fresh)
+                picked = (plan_path, plan, ov, fresh)
+                break
+            print(f"[plan {plan_path.name}] 池子已空（{len(variants)} 条全部跑过），切下一个")
+            plan_i += 1
+        if picked is None:
+            stop_reason = "所有 plan 的变体池都已跑空 —— 需要写新 plan（换字段/换骨架/换轴）"
+            break
+
+        plan_path, plan, ov, fresh = picked
+        budget = args.round_cap
+        if remaining is not None:
+            budget = min(budget, max(0, remaining - args.floor))
+        if budget <= 0:
+            stop_reason = "本轮预算已耗尽"
+            break
+        batch_variants = fresh[:budget]
+        round_no += 1
+
+        vfile = workdir / f"round_{round_no:02d}.variants.json"
+        vfile.write_text(
+            json.dumps(
+                {
+                    v["name"]: {"expression": v["expression"], **v["settings"]}
+                    for v in batch_variants
+                },
+                indent=2,
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        rationale = dict(plan.get("rationale") or {})
+        rfile = workdir / "drain.rationale.json"
+        if rationale:
+            merged = {}
+            if rfile.is_file():
+                try:
+                    merged = json.loads(rfile.read_text(encoding="utf-8"))
+                except json.JSONDecodeError:
+                    merged = {}
+            merged.update(rationale)
+            rfile.write_text(json.dumps(merged, indent=2, ensure_ascii=False), encoding="utf-8")
+
+        print(
+            f"\n===== 第 {round_no} 轮 | plan={plan_path.name} | "
+            f"可选 {len(fresh)} / 本池 {budget} 条 ====="
+        )
+        if args.dry_run:
+            print(f"[dry-run] 已写 {vfile}，不调仿真")
+            continue
+
+        results_path = workdir / f"round_{round_no:02d}.results.json"
+        quota_path = workdir / f"round_{round_no:02d}.quota.json"
+        cmd = [
+            sys.executable,
+            str(SCRIPT_DIR / "simulate_batch.py"),
+            "--file", str(vfile),
+            "--batch-size", str(args.batch_size),
+            "--concurrency", str(args.concurrency),
+            "--target", str(len(batch_variants)),
+            "--cache", str(cache_path),
+            "--jsonl", str(jsonl_path),
+            "--out", str(results_path),
+            "--quota-out", str(quota_path),
+            "--max-complexity", str(args.max_complexity),
+            "--max-same-op", str(args.max_same_op),
+        ]
+        if rfile.is_file():
+            cmd += ["--field-rationale-file", str(rfile)]
+        if args.quick:
+            cmd.append("--quick")
+        if ov.get("region"):
+            cmd += ["--region", str(ov["region"])]
+        if ov.get("universe"):
+            cmd += ["--universe", str(ov["universe"])]
+        if ov.get("delay") is not None:
+            cmd += ["--delay", str(ov["delay"])]
+        if ov.get("neutralization"):
+            cmd += ["--neutralization", str(ov["neutralization"])]
+        if ov.get("truncation") is not None:
+            cmd += ["--truncation", str(ov["truncation"])]
+        if args.allow_crowded:
+            cmd.append("--allow-crowded")
+        if args.allow_unknown_field:
+            cmd.append("--allow-unknown-field")
+
+        rc = subprocess.call(cmd)
+        prev_remaining = remaining
+        q: dict[str, Any] = {}
+        if quota_path.is_file():
+            try:
+                q = json.loads(quota_path.read_text(encoding="utf-8"))
+            except json.JSONDecodeError:
+                q = {}
+        header_remaining = q.get("remaining")
+        limit = int(q["limit"]) if q.get("limit") else DAILY_LIMIT
+        launched_now = int(q.get("launched") or 0)
+
+        # 平台响应头的 remaining 不总是可信（实测出现过「跑完 2 条仍报 5000」），
+        # 所以和本地账本双轨对账，取更保守的那个。
+        used_today = sum(
+            int(r.get("launched") or 0)
+            for r in read_ledger(ledger_path)
+            if r.get("est_date") == est_date() and r.get("kind") != "summary"
+        )
+        local_remaining = max(0, limit - used_today - launched_now)
+        if header_remaining is None:
+            remaining = local_remaining
+            print(f"⚠️ 平台未回 remaining，按本地账本估算：{local_remaining}（已发 {used_today}/{limit}）")
+        elif int(header_remaining) > local_remaining + 50:
+            # 平台额度回涨 = 新窗口（或本地账本少记）。以平台为准，避免本地账本把下一天提前判死。
+            remaining = int(header_remaining)
+            print(
+                f"ℹ️ 平台额度回升到 {header_remaining}（本地账本估 {local_remaining}）"
+                f"→ 视为新额度窗口，按平台值继续"
+            )
+        else:
+            remaining = min(int(header_remaining), local_remaining)
+            if int(header_remaining) != local_remaining:
+                print(
+                    f"ℹ️ 额度两套口径不一致：响应头 {header_remaining} / 本地账本 {local_remaining}"
+                    f"（今日已发 {used_today}，上限 {limit}）→ 取更保守的 {remaining}"
+                )
+
+        t = triage(results_path, thresholds)
+        print_triage(f"第 {round_no} 轮", t, thresholds)
+
+        launched_this_round = launched_now
+        total_launched += launched_this_round
+        # 没拿到额度回写的（子进程异常退出）用变体条数兜底记，避免账本低估
+        if not launched_this_round and rc == 0:
+            launched_this_round = len(batch_variants)
+        if rc == 0 and q.get("launched"):
+            for v in batch_variants:
+                launched_hashes.add(v["hash"])
+
+        append_ledger(
+            ledger_path,
+            {
+                "ts": est_now().isoformat(timespec="seconds"),
+                "est_date": est_date(),
+                "round": round_no,
+                "plan": plan_path.name,
+                "launched": launched_this_round,
+                "failed": q.get("failed"),
+                "remaining_after": remaining,
+                "limit": q.get("limit"),
+                "elapsed_min": round((q.get("elapsed_sec") or 0) / 60, 1),
+                "rate_per_min": q.get("rate_per_min"),
+                "n_new": t["n"],
+                "gate_pass": t["gate_pass"],
+                "best_sharpe": round(t["best_sharpe"], 3),
+                "best_fitness": round(t["best_fitness"], 3),
+                "rc": rc,
+            },
+        )
+        state["launched_hashes"] = sorted(launched_hashes)[-200000:]
+        drain_state_path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+
+        if rc != 0:
+            stop_reason = (
+                f"第 {round_no} 轮 simulate_batch 退出码 {rc}"
+                "（静态检查/阶数检查未过，或 plan 的 rationale 不全）—— 见上方报错"
+            )
+            break
+        if launched_this_round == 0 and prev_remaining == remaining:
+            stop_reason = "本轮一条也没发出去且额度没动（缓存全命中或全部失败），停下来检查"
+            break
+
+    # ---- 收尾 ----
+    used_min = (time.time() - t_start) / 60
+    print(f"\n===== 排空结束 =====")
+    print(f"原因      : {stop_reason or '达到轮次上限'}")
+    print(f"轮次      : {round_no}")
+    print(f"本会话发出: {total_launched} 条，用时 {used_min:.0f} 分钟"
+          f"（{total_launched / max(used_min, 0.1):.1f} 条/分钟）")
+    print(f"当前剩余  : {remaining if remaining is not None else '未知（首轮未取得响应头）'}")
+    append_ledger(
+        ledger_path,
+        {
+            "ts": est_now().isoformat(timespec="seconds"),
+            "est_date": est_date(),
+            "round": round_no,
+            "kind": "summary",
+            "launched": 0,
+            "remaining_after": remaining,
+            "stop_reason": stop_reason,
+        },
+    )
+    print_status(ledger_path, days=1)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

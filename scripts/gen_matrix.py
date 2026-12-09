@@ -234,6 +234,12 @@ def main(argv: list[str] | None = None) -> int:
                     help="field-rationale 输出路径（默认 <out 同名>.rationale.json）")
     ap.add_argument("--budget", type=int, default=0,
                     help="本次最多输出多少条（0 = 全量）。超过时等距抽样，保住各轴覆盖")
+    ap.add_argument("--shard", default=None,
+                    help="轮转切片 i/n（1 基）：只取第 i 片。多会话并行排空额度时用它切成"
+                         "互不重叠的子集，避免两边跑到同样的变体、把额度重复烧在缓存命中上")
+    ap.add_argument("--sample-seed", type=int, default=None,
+                    help="按该种子打乱后再抽样（默认不打乱）。想让「今天先跑哪几条」"
+                         "与昨天不同时用")
     ap.add_argument("--max-complexity", type=float, default=DEFAULT_MAX_COMPLEXITY)
     ap.add_argument("--max-same-op", type=int, default=DEFAULT_MAX_SAME_OP)
     ap.add_argument("--dry-run", action="store_true", help="只打印统计，不落盘")
@@ -256,7 +262,25 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     total = len(kept)
-    chosen = _stride_sample(kept, args.budget) if args.budget else kept
+    pool = kept
+    if args.sample_seed is not None:
+        import random
+
+        pool = list(pool)
+        random.Random(args.sample_seed).shuffle(pool)
+    if args.shard:
+        try:
+            idx_s, n_s = str(args.shard).split("/")
+            idx, n = int(idx_s), int(n_s)
+        except ValueError:
+            raise SystemExit("--shard 格式应为 i/n（如 1/2），且 n ≥ 1、1 ≤ i ≤ n")
+        if n < 1 or not (1 <= idx <= n):
+            raise SystemExit("--shard 参数越界：需 1 ≤ i ≤ n")
+        # 轮转切片而不是连续切：每一片都能覆盖到全部骨架与轴取值，
+        # 否则第 1 片会全是首个骨架、把多样性压掉。
+        pool = pool[idx - 1 :: n]
+
+    chosen = _stride_sample(pool, args.budget) if args.budget else list(pool)
 
     print("=== 变体矩阵 ===")
     print(f"plan           : {args.plan}")
@@ -264,7 +288,9 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  - 复杂度拦截 : {stats['blocked_complexity']}（>{args.max_complexity} 或同算子 >{args.max_same_op} 次）")
     print(f"  - 重复表达式 : {stats['blocked_dup_expr']}")
     print(f"合法可用       : {total}")
-    if args.budget and total > args.budget:
+    if args.shard:
+        print(f"轮转切片       : {args.shard} → 本片 {len(pool)} 条")
+    if args.budget and len(pool) > args.budget:
         print(f"按预算抽样     : {args.budget}（等距，保住各轴覆盖）")
     print(f"本次输出       : {len(chosen)}")
 

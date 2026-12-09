@@ -99,6 +99,39 @@ def fmt_metrics(alpha: dict) -> str:
     return " ".join(parts)
 
 
+def build_payloads(
+    items: list[tuple[str, dict]], overrides: dict[str, Any] | None = None
+) -> list[tuple[str, dict]]:
+    """把变体 (名称, spec) 组装成 (名称, payload)。
+
+    sim_drain.py 需要**在不发请求的前提下**算出去重缓存是否命中，
+    所以这段组装逻辑必须是模块级函数，不能再埋在 main() 里。
+    """
+    overrides = dict(overrides or {})
+    payloads: list[tuple[str, dict]] = []
+    for name, spec in items:
+        spec = dict(spec)
+        expr = spec.pop("expression")
+        settings = dict(DEFAULT_SETTINGS)
+        settings.update(overrides)
+        per_variant: dict[str, Any] = {}
+        # 支持 {"expression":..., "settings": {"decay": 5, ...}} 的嵌套写法
+        nested = spec.pop("settings", None)
+        if isinstance(nested, dict):
+            per_variant.update({k: v for k, v in nested.items() if v is not None})
+        per_variant.update(
+            {
+                k: spec.pop(k)
+                for k in list(spec)
+                if k in DEFAULT_SETTINGS
+                or k in ("simulationMode", "testPeriod", "maxTrade", "maxPosition", "lookback")
+            }
+        )
+        settings.update(per_variant)
+        payloads.append((name, build_payload(expr, settings=settings)))
+    return payloads
+
+
 def load_active_fields(brain: BrainSession, region: str) -> set[str]:
     """加载当前区域 ACTIVE 池已用字段（带 1 小时本地缓存）。"""
     import time as _time
@@ -167,6 +200,9 @@ def main() -> int:
                     help="增量落盘（JSONL）：每批完成即写一行，中断不丢结果")
     ap.add_argument("--metric-concurrency", type=int, default=8,
                     help="并发拉取 alpha 指标的网络并发数（默认 8）")
+    ap.add_argument("--quota-out", default=None,
+                    help="把本轮额度对账（remaining/limit/launched/elapsed）写成 JSON，"
+                         "供 sim_drain.py 判断是否已把当天额度跑完")
     # 静态检查参数
     ap.add_argument("--field-rationale", default=None,
                     help='信号字段经济学解释，JSON 格式：{"字段名": "解释"}')
@@ -209,27 +245,7 @@ def main() -> int:
     if args.quick:
         overrides["simulationMode"] = "QUICK"
 
-    payloads: list[tuple[str, dict]] = []
-    for name, spec in items:
-        spec = dict(spec)
-        expr = spec.pop("expression")
-        settings = dict(DEFAULT_SETTINGS)
-        settings.update(overrides)
-        per_variant: dict[str, Any] = {}
-        # 支持 {"expression":..., "settings": {"decay": 5, ...}} 的嵌套写法
-        nested = spec.pop("settings", None)
-        if isinstance(nested, dict):
-            per_variant.update({k: v for k, v in nested.items() if v is not None})
-        per_variant.update(
-            {
-                k: spec.pop(k)
-                for k in list(spec)
-                if k in DEFAULT_SETTINGS
-                or k in ("simulationMode", "testPeriod", "maxTrade", "maxPosition", "lookback")
-            }
-        )
-        settings.update(per_variant)
-        payloads.append((name, build_payload(expr, settings=settings)))
+    payloads: list[tuple[str, dict]] = build_payloads(items, overrides)
 
     # 确定区域/宇宙/延迟（用于静态检查）
     region = overrides.get("region", DEFAULT_SETTINGS["region"])
@@ -272,12 +288,14 @@ def main() -> int:
             f"剩余额度={brain.remaining_simulations}"
         )
 
-        # 加载字段快照
-        if snapshot_exists(region, universe, delay):
+        # 加载字段快照（本地没有就自动从 /data-fields 拉一次：拥挤度检查必须靠它，
+        # 否则新区域会整批被判「字段不在快照中」，白跑一轮）
+        try:
             fields = load_snapshot(region, universe, delay, brain=brain)
-            field_lookup = {f["id"]: f for f in fields}
-        else:
-            field_lookup = {}
+        except Exception as exc:  # noqa: BLE001 - 拉取失败不该阻断仿真
+            print(f"⚠️ 字段快照不可用（{exc}），跳过拥挤度校验")
+            fields = []
+        field_lookup = {f["id"]: f for f in fields}
 
         # 加载 ACTIVE 池
         active_fields = load_active_fields(brain, region)
@@ -305,7 +323,7 @@ def main() -> int:
                 expr, field_lookup, active_fields,
                 field_rationale=field_rationale if field_rationale else None,
                 allow_crowded=args.allow_crowded,
-                allow_unknown=args.allow_unknown_field,
+                allow_unknown=args.allow_unknown_field or not field_lookup,
             )
             if errors:
                 all_errors.append((name, errors))
@@ -478,6 +496,29 @@ def main() -> int:
     )
     remaining = brain.remaining_simulations
     print(f"剩余额度: {remaining}（reset in {brain.rate_limit.get('reset')}s）")
+    if args.quota_out:
+        # 平台只在**仿真请求的响应头**里回 `X-Ratelimit-Remaining`（GET 只给分钟级闸门），
+        # 所以额度只能靠跑完一批后回写；sim_drain.py 用这份 JSON 决定要不要继续烧。
+        Path(args.quota_out).expanduser().resolve().write_text(
+            json.dumps(
+                {
+                    "ts": time.time(),
+                    "remaining": remaining,
+                    "limit": brain.rate_limit.get("limit"),
+                    "reset": brain.rate_limit.get("reset"),
+                    "launched": launched,
+                    "failed": failed,
+                    "cached": len(cached),
+                    "skipped_by_target": skipped_by_target,
+                    "elapsed_sec": round(elapsed, 1),
+                    "rate_per_min": round(rate, 2),
+                    "results": str(out_path),
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+
     reqs = int(getattr(brain, "requests_made", 0))
     if elapsed > 0 and reqs:
         rpm = reqs / elapsed * 60

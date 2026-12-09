@@ -53,6 +53,15 @@
       "path": "fields_glb_minvol10m_delay1.json",
       "field_count": 10000,
       "updated_at": "2026-11-23T14:24:55+00:00"
+    },
+    {
+      "key": "amr_top600_delay1",
+      "region": "amr",
+      "universe": "top600",
+      "delay": 1,
+      "path": "fields_amr_top600_delay1.json",
+      "field_count": 11493,
+      "updated_at": "2026-12-09T09:16:32+00:00"
     }
   ]
 }
