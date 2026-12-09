@@ -105,17 +105,35 @@ def print_status(ledger_path: Path, days: int = 3) -> int:
         rem = rem_values[-1] if rem_values else None
         best_s = max((r.get("best_sharpe") or 0) for r in rs) if rs else 0
         gate = sum(int(r.get("gate_pass") or 0) for r in rs)
-        util = f"{launched / DAILY_LIMIT:.0%}"
+        # 利用率必须用「平台 remaining」算，不能用「发出条数」：
+        # 2026-12-09 实测发出 5301 条、平台只扣 1415 → 按条数算会得出 106% 这种荒谬值。
+        # 条数是吞吐指标，remaining 才是额度指标，两者不是 1:1。
+        if rem is not None:
+            util = f"{(DAILY_LIMIT - int(rem)) / DAILY_LIMIT:.0%}"
+        else:
+            util = f"~{launched / DAILY_LIMIT:.0%}"
         note = rs[-1].get("stop_reason") or "" if rs else ""
         print(
             f"{day:<12}{len(rs):>5}{launched:>7}"
             f"{(rem if rem is not None else '-'):>7}{util:>9}{best_s:>8.2f}{gate:>6}  {note}"
         )
-    today_rows = by_day.get(est_date(), [])
+    today_rows = [r for r in by_day.get(est_date(), []) if r.get("kind") != "summary"]
     today_launched = sum(int(r.get("launched") or 0) for r in today_rows)
-    print(f"\n今天（{est_date()}）已发 {today_launched} 条，利用率 {today_launched / DAILY_LIMIT:.0%}")
-    if today_launched < DAILY_LIMIT * 0.9:
-        print(f"⚠️ 未达标：还差 ~{int(DAILY_LIMIT * 0.9) - today_launched} 条才到 90%。"
+    rem_values = [r.get("remaining_after") for r in today_rows if r.get("remaining_after") is not None]
+    rem = rem_values[-1] if rem_values else None
+    if rem is not None:
+        used = DAILY_LIMIT - int(rem)
+        print(
+            f"\n今天（{est_date()}）平台剩余 {rem} 条 → 已消耗 {used}，利用率 {used / DAILY_LIMIT:.0%}"
+            f"（本日共发出 {today_launched} 条，条数≠额度，见经验 122）"
+        )
+        left = int(rem)
+    else:
+        print(f"\n今天（{est_date()}）已发 {today_launched} 条，利用率 ~{today_launched / DAILY_LIMIT:.0%}"
+              "（无平台 remaining，仅按条数估算）")
+        left = DAILY_LIMIT - today_launched
+    if left > DAILY_LIMIT * 0.1:
+        print(f"⚠️ 未达标：平台还剩 {left} 条可用（>10%）。"
               "继续跑（额度不累积，留着就是纯损失）。")
     return 0
 
@@ -345,6 +363,7 @@ def main(argv: list[str] | None = None) -> int:
 
     t_start = time.time()
     remaining: int | None = None
+    prev_header_remaining: int | None = None
     total_launched = 0
     stop_reason = ""
     round_no = 0
@@ -474,8 +493,11 @@ def main(argv: list[str] | None = None) -> int:
         limit = int(q["limit"]) if q.get("limit") else DAILY_LIMIT
         launched_now = int(q.get("launched") or 0)
 
-        # 平台响应头的 remaining 不总是可信（实测出现过「跑完 2 条仍报 5000」），
-        # 所以和本地账本双轨对账，取更保守的那个。
+        # 平台响应头的 remaining 是**唯一权威**的额度口径。
+        # 2026-12-09 实测：本地账本按「发出条数」累加，但平台计费与条数不成正比
+        # （发出 5301 条，平台只扣 1415）→ 用本地账本算 remaining 会在还剩 3585 条时误判「已排空」。
+        # 所以：平台值优先；只有它能被证明「滞后」（连续两轮完全相同且本轮有发出）时才按发出量扣减；
+        #       平台值缺失时才退回本地账本。
         used_today = sum(
             int(r.get("launched") or 0)
             for r in read_ledger(ledger_path)
@@ -485,20 +507,23 @@ def main(argv: list[str] | None = None) -> int:
         if header_remaining is None:
             remaining = local_remaining
             print(f"⚠️ 平台未回 remaining，按本地账本估算：{local_remaining}（已发 {used_today}/{limit}）")
-        elif int(header_remaining) > local_remaining + 50:
-            # 平台额度回涨 = 新窗口（或本地账本少记）。以平台为准，避免本地账本把下一天提前判死。
-            remaining = int(header_remaining)
-            print(
-                f"ℹ️ 平台额度回升到 {header_remaining}（本地账本估 {local_remaining}）"
-                f"→ 视为新额度窗口，按平台值继续"
-            )
         else:
-            remaining = min(int(header_remaining), local_remaining)
-            if int(header_remaining) != local_remaining:
+            h = int(header_remaining)
+            if prev_header_remaining is not None and h == prev_header_remaining and launched_now > 0:
+                # 响应头一动不动 = 滞后；本轮的消耗只能靠发出量自己扣
+                remaining = max(0, h - launched_now)
                 print(
-                    f"ℹ️ 额度两套口径不一致：响应头 {header_remaining} / 本地账本 {local_remaining}"
-                    f"（今日已发 {used_today}，上限 {limit}）→ 取更保守的 {remaining}"
+                    f"ℹ️ 平台 remaining 两轮均为 {h} 且本轮发出 {launched_now} 条 → 判为滞后，"
+                    f"按发出量扣减为 {remaining}"
                 )
+            else:
+                remaining = h
+                if h > local_remaining + 50:
+                    print(
+                        f"ℹ️ 平台剩余 {h} 明显高于本地账本估的 {local_remaining}"
+                        f"（今日已发 {used_today} 条，但条数≠额度）→ 采信平台值继续跑"
+                    )
+        prev_header_remaining = header_remaining
 
         t = triage(results_path, thresholds)
         print_triage(f"第 {round_no} 轮", t, thresholds)
