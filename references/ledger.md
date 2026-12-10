@@ -5500,3 +5500,29 @@ checks: LOW_SHARPE / LOW_FITNESS / LOW_TURNOVER / HIGH_TURNOVER / CONCENTRATED_W
 2. 把外层 `rank()` 换成 `group_rank(...,subindustry)` 或 `ts_mean` 平滑，改换手档位；
 3. 换一个完全不同的第二槽（例如把 APCE7/ARE7 换成 `count_analyst_downward_revision_*` 的反向使用）；
 4. 权重改成 0.35/0.25/0.30/0.10 之类，让 ladder 结构不同。
+
+
+### 6. 模板第 2 轮：三种"结构性岔开"只有一种活下来（2026-12-10 晚，48 条 FULL）
+
+目的是给**明天那条提交**备一个与 `ZYgEqg11` 自相关 <0.7 的候选。三种改动各一族：
+
+| 结构改动 | 结果 | 最好成绩 |
+|---|---|---|
+| **权重 0.35/0.25/0.30/0.10**（`S3_w35`） | **5 条全绿** | `E5NGb6vG` S1.97 / F1.31 / TO25.2% / Ret11.18% / DD9.18% / DD·Ret 0.82 |
+| PV 腿换 `ts_delta(close,20)`（`S1_pvr20`） | **0 条全绿** | 最好 `S1_pvr20__PBQ_APCE7_SMAUSA` S1.77/F1.04，但 `IS_LADDER_SHARPE` 全 FAIL（F1.06 那一批也全挂着） |
+| 外层换 `group_rank(...,subindustry)`（`S2_grp`） | **灾难性** | S 0.91~1.29 / F 0.37~0.72，`LOW_SHARPE+LOW_FITNESS+LOW_SUB+LADDER` 四项全挂 |
+
+**两条可复用的负面结论：**
+
+1. **PV 反转腿的周期必须是 10 天。** 换成 20 天后 Ret 几乎不变（10.4% → 10.1%）、DD 也不变，
+   但 `IS_LADDER_SHARPE` 整族 FAIL —— ladder 检验要求各子区间表现一致，20 天反转的入场时点
+   在子区间之间漂移太大。**要改换手就改权重或改第二槽，别动这条腿的窗口。**
+2. **`group_rank(...,subindustry)` 不能当外层。** 它把组合值在子行业内重排，
+   等于抹掉了跨行业的相对强弱 —— 而本模板的信息主要就在跨行业质量分位上。S 直接砍掉一半。
+   （注意 `group_zscore(...,industry)` 当外层是**可以**的，`A1eGJXvW` 验证过，只是 FULL 后 S 1.16 不够。）
+
+**遗留问题（明天第一件事）**：5 条 `S3_w35` 全绿与 `ZYgEqg11` 只差权重/一个槽位，
+`SELF_CORRELATION` 大概率仍 >0.7。**但它们试提交被 403 拦不消耗额度**，
+所以明天的做法是：`submit_try.py 1YOpLZpk Wj3AdeVj xAVNQr3p LLEG6QL6 E5NGb6vG`
+（按"第三腿与 ZYgEqg11 差异最大"排序，ARMPREF → ARMR → ARMG → PBQ 版 → 同腿权重版），
+命中 ACTIVE 即停；全被 403 的话再动腿。
