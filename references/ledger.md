@@ -5267,6 +5267,100 @@ rank(0.25*rank(ts_backfill(-1 * market_to_sales_ratio_last_quarter, 30))
 ② 提高收益的路径：把 `ts_backfill` 换成 `ts_rank`/`ts_zscore`、加大单腿权重集中度、尝试 `decay` 负值不适用则改 `truncation` 轴；
 ③ AU 槽位整体剔除（已验证为负贡献），把省下的组合预算给 MS/CF/PB 三槽。
 
+## §105 ★★★ retboost 轮跑完：14 族 × 2772 条，天花板仍然卡在 F1.52（2026-12-10）
+
+**配置**：AMR/TOP600/d1，QUICK，`--concurrency 8 --round-cap 640 --max-complexity 18 --max-same-op 8`，
+`nanHandling` 强制 OFF，轴 = `W[10,15,20,30,40,60] × neutralization[INDUSTRY,SECTOR,COUNTRY]`，
+腿 = MS{1,2,3} × CF{1,2} × {PB1,BV1}（AU 已剔除）。2772 条合法变体，5 轮跑完（2382 条实发，其余命中缓存）。
+
+**结果**：2362 条有指标，**69 条过平台线**（S≥1.58、F≥1.0、TO 1–70%）。头部与前一轮**完全重合**：
+
+| alpha | 骨架 | S | F | TO | 说明 |
+|---|---|---:|---:|---:|---|
+| `RR912pVn` | `L_403030` MS1+CF2+PB1 W30 | 1.73 | **1.52** | 4.3% | 三腿 0.40/0.30/0.30 |
+| `Wj3V9JZN` | `L_403030` MS1+CF1+PB1 W40 | 1.73 | **1.52** | 4.3% | 同上，CF 换 CF1 |
+| `783nagK5` | `LD_64_60` MS3+CF1+PB1 W10 **SECTOR** | 1.72 | **1.52** | 4.3% | 唯一非 INDUSTRY 的最优解 |
+
+**三条硬结论（都是负结果，但都决定下一轮方向）**：
+
+1. **`nanHandling` 在这族上是死参数**。3 组严格配对（同表达式同设置，仅 ON/OFF 不同）
+   ΔS = ΔF = **0.00**（`PB1_CF1_MS1_30` 1.73/1.52 两边一致）。
+   原因：`ts_backfill(x, W)` 已在因子层填满 NaN，平台兜底开关轮不到生效。
+   ⇒ 技能里那条"`--nan-handling OFF` 必带，否则 S 1.83→1.19"是 **EUR 价量族**的经验，
+   **不能外推到慢变基本面**。基本面族不必为它单设轴（但保留 OFF 无害）。
+2. **`truncation` 在 TOP600 上是死轴**，不是旋钮。0.08/0.12/0.15/0.20 四档给出**完全相同**的
+   S1.73/F1.52/TO4.3%（小数位一致）。TOP600 等权仓位仅 0.17%，5–20% 的上限从不触发。
+   ⇒ 占权重上限要动，得去小 universe（TOP200 以内）或直接把单腿权重压过 0.4。
+3. **14 个骨架的峰值全部落在 1.52**，族间差异只体现在**均值**：
+
+   | 族 | 均 F | 峰 F | 均 TO |
+   |---|---:|---:|---:|
+   | `L_*`（权重网格 4 族） | 0.86–0.90 | 1.51–1.52 | 4.4–5.1% |
+   | `LD_64_60`（0.6 水平 + 0.4 变化） | 0.87 | 1.52 | 7.2% |
+   | `LD_73_60`（0.7/0.3） | 0.86 | 1.45 | 6.5% |
+   | `P_*`（两腿） | 0.67–0.72 | 1.42 | 3.9–5.1% |
+   | `D/R/Z`（ts_delta / ts_rank / ts_zscore） | 0.23–0.44 | 1.26–1.52 | 9.9–20.1% |
+
+   ⇒ **时序变换不是杠杆**：`ts_zscore`/`ts_rank`/`ts_delta` 只抬高换手、压低均值，
+   个别峰值 1.72 也只是碰巧撞上同一组腿，不代表变换有用。
+   `D_403030_60` 均 S 只有 0.67 而峰 S 1.72 —— 说明这批族的高方差来自**腿组合**，不是骨架。
+
+**因此下一轮的唯一方向是「加新正交腿」**，不是继续调权重/变换/截断。
+12 条未测 model31 腿已备好并跑侦察（72 次 ≈1.5% 额度，见 `recon12.report.json`）。
+
+**当日提交**：0 条（用户指令持续生效：未获明确确认不得提交）。
+
+## §106 ★★★ 侦察：model31 已榨干（1/12 过），model26 有真信号（4/9 过）（2026-12-10）
+
+### A. model31 再探 12 条新腿 → 只过 1 条
+
+`accrual_factor_score_change_1d` 0.49 / `mdl31_a1_roe_pct_t4q` 0.27 / `mdl31_a1_om_pct_last_y` **-0.30** /
+`free_cash_flow_trailing_4q` 0.18 / `dividends_per_share_last_quarter` 0.29 /
+`-leverage_ratio_prev_year` **-0.19** / `mdl31_a1_erq_re_rk_prior_qtr` 0.02 /
+`-market_to_book_ratio_current` 0.60 / `book_value_per_share_last_quarter` 0.20 /
+`auditor_switch_indicator_prev_year` **0.00**（换手 0%，等于无信号）/ `mdl31_a1_fcf_mm_last_y` 0.15 /
+**`-mdl31_a1_pricesales_current` 0.93 PASS**。
+
+⇒ model31 本质上只有「估值便宜（P/S、P/B）+ 现金流改善」这一族在工作；
+盈利质量、杠杆、分红、应计、审计这些口径**全部无效**。
+加上 §105 的峰值重合，**model31 作为单数据集已被榨干**（×3 的代价是搜索空间极窄）。
+
+### B. model26（Analyst Revisions）侦察 9 条自由腿 → 4 条通过
+
+侦察前先做集合差：model26 的 668 个字段中，**81 个零拥挤**，
+再减去 ACTIVE 池已用的 157 个字段 → 47 个干净候选；挑 20 条出来，
+**其中 11 条被静态检查直接拦下**（`已在你的 ACTIVE 池中使用`）。
+剩下的 9 条侦察（54 次仿真）：
+
+| 腿 | 字段 | S | F | TO | 判定 |
+|---|---|---:|---:|---:|---|
+| `GPRS` | `global_percentile_rank_score` | **1.17** | 0.92 | 12.3% | PASS |
+| `APCE7` | `avg_pct_change_estimate_next_year_earnings_7d` | 1.10 | 0.37 | 51.4% | PASS（换手过高，权重须封 0.30） |
+| `AUC14` | `count_analyst_upward_revision_next_year_earnings_14d` | 0.89 | 0.40 | 24.0% | PASS |
+| `ARE7` | `count_analyst_upward_revision_year_revenue_7d` | 0.86 | 0.39 | 22.6% | PASS |
+| `AUQ30` | 上调 FQ1 earnings 30d 计数 | 0.54 | 0.26 | 14.1% | FAIL |
+| `ADV30` | 下调 FY1 revenue 30d 计数（取负） | 0.48 | 0.24 | 3.5% | FAIL |
+| `DGR7` | 评级下调 7d 计数（取负） | 0.44 | 0.18 | 4.6% | FAIL |
+| `AUNQ14` | 上调 FQ2 EBITDA 14d 计数 | 0.39 | 0.13 | 25.8% | FAIL |
+| `MDLPSTV` | 正面粗估计家数 FQ1 | 0.25 | 0.11 | 17.1% | FAIL |
+
+**关键对照**：`GPRS` 的单腿 S1.17 **高于 model31 任何单腿**（MS1 1.03 / CF2 1.12）。
+⇒ 「换数据集」比「在同一数据集里调参数」更能抬天花板。
+
+### C. 因此写 `amr_bridge_m31_m26.plan.json`（9720 条，在用）
+
+一份 plan 里装两个族，靠骨架前缀区分：
+- `A*`（model31 单数据集，×3）：MS×CF×PB(2) 三腿 + PS 四腿变体，5 骨架；
+- `B*`（model31 × model26 跨数据集，×2）：MS×CF×PB + REV(4 条过关腿)，6 骨架
+  （含 0.15/0.20/0.30 三档 REV 权重与一个双层 block 嵌套）。
+轴：`W[10,20,30,60,120]` × `decay[0,2,4]` × `neutralization[INDUSTRY,SECTOR]`。
+
+**取舍明写**：B 族倍率 2 而非 3，是**用倍率换天花板**。
+若 B 族能把 F 推过 1.8，那么 1.8×2 > 1.52×3，值得；若只到 1.6 则不值，回 A 族。
+跑完先看两族各自的 `MATCHES_THEMES.multiplier` 与 F，再决定下一个 plan 投哪边。
+
+**当日提交**：0 条。
+
 
 
 

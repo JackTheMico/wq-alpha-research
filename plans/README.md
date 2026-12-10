@@ -8,7 +8,8 @@
 | `amr_m31_quality.plan.json` | 5628 | model31 盈余质量（AMR/TOP600/d1） | **[已跑空 · 0 过闸]** 2026-12-09 跑了 4901 条（98% 额度），最好 S1.43/F1.06 | 24 个**未验证**的零拥挤原子腿 × 20 骨架 × W/G/decay 轴。反面教材，见 SKILL 经验 121 |
 | `amr_m31_refine.plan.json` | 8424 | 同上，四腿加权混合 | **部分废腿**（8 条替换口径腿中 CF3/AU2/AU3/BP2 侦察仅 0.05–0.50，见 ledger §101） | 围绕已落地骨架做权重/口径/窗口精修；要跑请先按 §101 剔掉废腿 |
 | `amr_m31_verified4.plan.json` | 3456 | 同上，**只含侦察过关的 8 条腿** | **[已跑空]** 2026-12-09 跑完 3456 条，53 条平台可提交，头部 S1.74/F1.52（ledger §104） | 9 权重骨架 × W[10,30,60,120] × decay[0,2,4,8] × neut[IND,SUBIND]；槽位 `{MS}∈{MS1,MS2,MS3}` `{CF}∈{CF1,CF2}` `{AU}={AU1}` `{BP}∈{BP1,PB1}` |
-| **`amr_m31_retboost.plan.json`** | **4620** | 同上，三腿加权（**剔除 AU**）+ 收益提升轴 | **待跑**（2026-12-10 起主力） | 见下节 |
+| `amr_m31_retboost.plan.json` | 2772 | 同上，三腿加权（**剔除 AU**）+ 中性化粒度轴 | **[已跑空]** 2026-12-10 跑完 2382 条，69 条平台可提交，天花板仍 F1.52（ledger §105） | 14 骨架 × W[10,15,20,30,40,60] × neut[IND,SECTOR,COUNTRY]。截断轴与 nanHandling 轴已被证伪并移除 |
+| **`amr_bridge_m31_m26.plan.json`** | **9720** | model31 单数据集（×3）+ model31×model26 跨数据集（×2）双族 | **在用**（2026-12-10 起主力） | 见下节 |
 
 `[已跑空]` 的 plan 不要再拿去烧额度：结果已经证明它的原子腿没有信号，
 重复跑只会命中缓存或产出同样的 S1.4 档。要复用它，先按 SKILL 经验 121 换掉原子腿。
@@ -81,3 +82,60 @@ uv run --with requests --with numpy python3 scripts/sim_drain.py \
 - 展开规模用 `gen_matrix.py --plan <f> --dry-run` 先确认，**单份 ≥ 3000 条**才有排空价值；
 - `rationale` 必须覆盖所有非价量字段，否则静态检查会把整批拦下；
 - 主题变了就换 plan，不要改旧 plan —— 旧 plan 是历史留档。
+
+---
+
+## amr_bridge_m31_m26 —— 为什么换数据集（2026-12-10 下午）
+
+`retboost` 跑完后 model31 已被彻底榨干：**2772 条变体的峰值全部落在 S1.73 / F1.52**，
+14 个骨架只差在均值（0.23–0.90）。按经验 121，这不是「骨架不够」，是**信号源单一**。
+所以本轮换的不是骨架，是**信号族**。
+
+### 1. 两个族装在一份 plan 里，靠骨架前缀区分
+
+| 族 | 骨架前缀 | 组成 | 主题倍率 |
+|---|---|---|---|
+| A（单数据集） | `A*` | model31 的 MS/CF/PB/PS 四条腿 | **×3**（单数据集 + 零拥挤字段） |
+| B（跨数据集） | `B*` | model31 的 MS/CF/PB/PS + **model26 分析师修正腿** | ×2 |
+
+判倍率不需要算：平台上 `MATCHES_THEMES` 检查里的 `extra.themes[].multiplier` 就是答案（3.0 / 2.0）。
+
+### 2. model26 = Analyst Revisions，是真正正交的族
+
+现有 6 条 ACTIVE 的骨架全在 model26（分析师估值/修正/意外）+ model31 的 AU 上，
+说明这个族的信号是真实存在的；但也因此 **model26 的热门字段全部被静态检查拦下**
+（`已在你的 ACTIVE 池中使用，撞 SELF_CORRELATION 风险高`）。
+本轮 20 条候选腿里有 **11 条**被这条规则拦掉——这不是障碍，是**正确保护**：
+用 ACTIVE 已用字段搭新 alpha，提交时必然撞 SELF。
+
+剩下 9 条自由字段侦察（54 次仿真），**4 过 5 死**：
+
+| 腿 | 字段 | 单腿 S | F | TO | 判定 |
+|---|---|---:|---:|---:|---|
+| `GPRS` | `global_percentile_rank_score` | **1.17** | 0.92 | 12.3% | PASS（本轮最强新腿） |
+| `APCE7` | `avg_pct_change_estimate_next_year_earnings_7d` | 1.10 | 0.37 | 51.4% | PASS（换手偏高，权重封在 0.30） |
+| `AUC14` | `count_analyst_upward_revision_next_year_earnings_14d` | 0.89 | 0.40 | 24.0% | PASS |
+| `ARE7` | `count_analyst_upward_revision_year_revenue_7d` | 0.86 | 0.39 | 22.6% | PASS |
+| `AUQ30` / `ADV30` / `DGR7` / `AUNQ14` / `MDLPSTV` | 上/下调计数其余口径 | 0.25–0.54 | — | — | FAIL |
+
+**注意 GPRS 的 S1.17 比 model31 任何单腿都高**（MS1=1.03、CF2=1.12），
+但它属于另一个数据集，只能进 B 族（×2）。这就是本轮的取舍：**用倍率换天花板**。
+
+### 3. 轴与前缀的对应关系
+
+- `W ∈ [10, 20, 30, 60, 120]`；
+- `settings_axes`：`decay [0,2,4]` × `neutralization [INDUSTRY, SECTOR]`
+  （§105：IND 与 SECTOR 是唯二有事的两档；SUBINDUSTRY/COUNTRY 在 568 组对比里几乎全面落后）；
+- 9720 条 = 324 个表达式 × 5 窗口 × 3 decay × 2 中性化，**约 2 天额度**，跑不完的明天命中缓存续跑。
+
+### 4. 跑它的命令
+
+```bash
+uv run --with requests --with numpy python3 scripts/sim_drain.py \
+  --plan plans/amr_bridge_m31_m26.plan.json --workdir <dir> \
+  --floor 100 --concurrency 8 --round-cap 640 --hours 5 --quick \
+  --max-complexity 20 --max-same-op 10
+```
+
+`--max-complexity 20` 是给 `B60BLOCK`（双层 `rank` 嵌套）留的余量；实测 0 条被拦。
+

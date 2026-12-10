@@ -43,7 +43,7 @@
   },
   "settings_axes": {
     "nanHandling": ["OFF"],
-    "truncation": [0.05, 0.08, 0.12, 0.15, 0.20]
+    "neutralization": ["INDUSTRY", "SECTOR", "COUNTRY"]
   },
   "rationale": {
     "market_to_sales_ratio_last_quarter": "上季市销率，低市销率代表相对营收被低估（侦察 S1.61 主线腿）",
