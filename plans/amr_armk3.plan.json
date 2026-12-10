@@ -1,0 +1,79 @@
+{
+  "_note": "AMR 分散化抬 S 轮（2026-12-10）。上一步 126 条决定性实验的结论：`0.80*star_arm_region_rank_decimal + 0.20*rank(-1*market_to_book_ratio_last_year)` 拿到 S1.33 / **F1.12** / TO12.2% / Ret8.87% —— F 已经过平台线 1.0，唯一缺口是 S 要 1.58（差 19%）。而 ARM 单腿 S1.14 → 加 20% 价值腿升到 1.33，即两腿分散化贡献 +17%。本 plan 就是沿着这条曲线继续加第三条、第四条、第五条**低相关**腿（价值 PB / 修正 APCE7·ARE7 / 惊喜 SRP / PV 反转 RV），同时扫描锚腿权重 0.50~0.85 找 S 的峰值。数学门槛很低：TO 已在 12.2%（≤12.5% 分母锁死），S1.58 时只要 Ret≥4.9% 就 F≥1.0，而当前 Ret 8.87% 有三倍余量。",
+  "defaults": {
+    "region": "AMR",
+    "universe": "TOP600",
+    "delay": 1,
+    "neutralization": "INDUSTRY",
+    "truncation": 0.08,
+    "nanHandling": "OFF"
+  },
+  "atoms": {
+    "ARMR": "star_arm_region_rank_decimal",
+    "SMAUSA": "mdl26_sma_arm_country_rank",
+    "ARMG": "mdl26_arm_arm_global_rank",
+    "ARMPREF": "star_arm_pref_earnings_score",
+    "PBY": "-1 * market_to_book_ratio_last_year",
+    "PBQ": "-1 * market_to_book_ratio_prev_quarter",
+    "ARE7": "count_analyst_upward_revision_year_revenue_7d",
+    "APCE7": "avg_pct_change_estimate_next_year_earnings_7d",
+    "SRP1": "mdl26_prsprise_pct_fy1_earnings",
+    "SRP2": "mdl26_prsprise_pct_fy2_earnings",
+    "RVR10": "-1 * ts_delta(close, 10) / close",
+    "RV20": "-1 * ts_delta(close, 20) / close"
+  },
+  "slot_pools": {
+    "A": ["ARMR", "SMAUSA", "ARMG"],
+    "B": ["ARMR", "SMAUSA", "ARMPREF"],
+    "V": ["PBY", "PBQ"],
+    "Q": ["ARE7", "APCE7"],
+    "S": ["SRP1", "SRP2"],
+    "R": ["RV20", "RVR10"]
+  },
+  "skeletons": {
+    "K2_85": "0.85*{A} + 0.15*rank({V})",
+    "K2_80": "0.80*{A} + 0.20*rank({V})",
+    "K2_70": "0.70*{A} + 0.30*rank({V})",
+    "K2_65": "0.65*{A} + 0.35*rank({V})",
+    "K3_VR": "0.72*{A} + 0.18*rank({V}) + 0.10*rank({R})",
+    "K3_VQ": "0.72*{A} + 0.18*rank({V}) + 0.10*rank({Q})",
+    "K3_VS": "0.72*{A} + 0.18*rank({V}) + 0.10*rank({S})",
+    "K3_VB": "0.66*{A} + 0.18*rank({V}) + 0.16*{B}",
+    "K4_VQR": "0.62*{A} + 0.16*rank({V}) + 0.12*rank({Q}) + 0.10*rank({R})",
+    "K4_VQS": "0.62*{A} + 0.16*rank({V}) + 0.12*rank({Q}) + 0.10*rank({S})",
+    "K5_full": "0.55*{A} + 0.15*rank({V}) + 0.12*rank({Q}) + 0.10*rank({S}) + 0.08*rank({R})",
+    "K5_full2": "0.50*{A} + 0.20*rank({V}) + 0.12*rank({Q}) + 0.10*rank({S}) + 0.08*rank({R})"
+  },
+  "wrappers": {
+    "W0": "{OUT}",
+    "W1": "group_zscore({OUT}, {G})",
+    "HUM1": "hump({OUT}, hump=0.01)",
+    "HUM2": "hump({OUT}, hump=0.02)"
+  },
+  "families": {
+    "weight": ["K2_85", "K2_80", "K2_70", "K2_65"],
+    "triple": ["K3_VR", "K3_VQ", "K3_VS", "K3_VB"],
+    "quad": ["K4_VQR", "K4_VQS"],
+    "quint": ["K5_full", "K5_full2"]
+  },
+  "axes": {
+    "G": ["industry", "subindustry"]
+  },
+  "settings_axes": {
+    "nanHandling": ["OFF"],
+    "neutralization": ["INDUSTRY", "SUBINDUSTRY"],
+    "decay": [0]
+  },
+  "rationale": {
+    "star_arm_region_rank_decimal": "StarMine ARM 区域百分位排名（小数版），全区域质量分位（侦察 S0.81，混合实测最优锚 S1.33）",
+    "mdl26_sma_arm_country_rank": "SmartEstimate 国家内 ARM 排名，本地相对质量分位（侦察裸用 S1.22 F0.94 PASS）",
+    "mdl26_arm_arm_global_rank": "ARM 综合分全球排名，跨市场分析师修正质量分位（侦察裸用 S1.18 F0.95）",
+    "star_arm_pref_earnings_score": "StarMine 优先盈利分，盈利质量偏好（侦察裸用 S0.87 F0.59 PASS）",
+    "market_to_book_ratio_last_year": "上年市净率，低市净率代表净资产相对便宜（侦察 S0.79 PASS，混合实测抬 S 主力）",
+    "market_to_book_ratio_prev_quarter": "上季市净率，季频价值锚（侦察 S0.73 PASS）",
+    "count_analyst_upward_revision_year_revenue_7d": "年度营收上调分析师家数 7 日，营收端修正动量（侦察 S0.86 PASS）",
+    "avg_pct_change_estimate_next_year_earnings_7d": "明年盈利一致预期 7 日修正幅度，修正动量（侦察 S1.10 PASS）",
+    "mdl26_prsprise_pct_fy1_earnings": "当年盈利预期惊喜幅度，预期差强度（侦察 S0.79 PASS）",
+    "mdl26_prsprise_pct_fy2_earnings": "次年盈利预期惊喜幅度，预期差强度另一口径（侦察 S1.02 F0.66 PASS）"
+  }
+}

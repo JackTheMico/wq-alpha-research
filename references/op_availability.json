@@ -60,23 +60,23 @@
     "universe": "TOP600"
   },
   "AMR|TOP600|ts_target_tvr_decay": {
-    "alpha_id": null,
-    "checked_at": "2026-12-10T08:03:29Z",
-    "expression": "ts_target_tvr_decay(rank(close), 0.1)",
+    "alpha_id": "ZYgEegb0",
+    "checked_at": "2026-12-10T08:14:43Z",
+    "expression": "ts_target_tvr_decay(rank(close), target_tvr=0.1)",
     "idiom": "M",
-    "message": "Required attribute \"target_tvr\" must have a value. <linkToCommonErrorMessages>Learn more</linkToCommonErrorMessages>",
+    "message": "Alpha expression includes a reversion component so we may not accept these alphas in the future, try working on different alpha ideas. <linkToCommonErrorMessages>Learn more</linkToCommonErrorMessages>",
     "region": "AMR",
-    "status": "ERROR",
+    "status": "OK",
     "universe": "TOP600"
   },
   "AMR|TOP600|ts_target_tvr_hump": {
-    "alpha_id": null,
-    "checked_at": "2026-12-10T08:03:12Z",
-    "expression": "ts_target_tvr_hump(rank(close), 0.1)",
+    "alpha_id": "E5NGXEN1",
+    "checked_at": "2026-12-10T08:13:11Z",
+    "expression": "ts_target_tvr_hump(rank(close), target_tvr=0.1)",
     "idiom": "M",
-    "message": "Required attribute \"target_tvr\" must have a value. <linkToCommonErrorMessages>Learn more</linkToCommonErrorMessages>",
+    "message": "Alpha expression includes a reversion component so we may not accept these alphas in the future, try working on different alpha ideas. <linkToCommonErrorMessages>Learn more</linkToCommonErrorMessages>",
     "region": "AMR",
-    "status": "ERROR",
+    "status": "OK",
     "universe": "TOP600"
   }
 }

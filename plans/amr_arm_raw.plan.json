@@ -1,0 +1,99 @@
+{
+  "_note": "AMR 裸腿轮 v2（2026-12-10）。取代 amr_armgl_anchor：那一版所有锚腿都套了 rank(ts_backfill(f,W))，而侦察实测这个包装吃掉三分之一的 Sharpe —— SMAUSA RAW S1.22/Ret7.73% vs S5 S0.87/Ret5.52% vs S60 S0.82/Ret5.20%，ARMGL 与 ARMPREF 同规律。原因：这些字段本身就是 0~1 的横截面百分位排名，rank() 近乎幂等，而 ts_backfill 把信号冻成陈旧值，纯亏（Ret 掉 33%）。所以本版：**ARM/SmartEstimate 族一律裸用**，只有量纲差几个数量级的基本面腿（PB/修正/惊喜）才加 rank()，且不再加 ts_backfill。按经验 141 的数学：这些裸腿 TO 只有 12~13%（≤12.5% 阈值附近），F 的分母已锁死，唯一杠杆是用低相关腿部把 S 从 1.1~1.2 抬到 1.58。",
+  "defaults": {
+    "region": "AMR",
+    "universe": "TOP600",
+    "delay": 1,
+    "neutralization": "INDUSTRY",
+    "truncation": 0.08,
+    "nanHandling": "ON"
+  },
+  "atoms": {
+    "ARMG": "mdl26_arm_arm_global_rank",
+    "SMAUSA": "mdl26_sma_arm_country_rank",
+    "ARMR": "star_arm_region_rank_decimal",
+    "ARMPREF": "star_arm_pref_earnings_score",
+    "ARMREV": "star_arm_revenue_score",
+    "ARMREC": "star_arm_recommendations_score",
+    "CHG90": "mdl26_arm_score_change_90",
+    "SRP2": "mdl26_prsprise_pct_fy2_earnings",
+    "SRP1": "mdl26_prsprise_pct_fy1_earnings",
+    "PBQ": "-1 * market_to_book_ratio_prev_quarter",
+    "PBY": "-1 * market_to_book_ratio_last_year",
+    "ARE7": "count_analyst_upward_revision_year_revenue_7d",
+    "APCE7": "avg_pct_change_estimate_next_year_earnings_7d",
+    "RVR10": "-1 * ts_delta(close, 10) / close",
+    "RV20": "-1 * ts_delta(close, 20) / close"
+  },
+  "slot_pools": {
+    "A": ["SMAUSA", "ARMG", "ARMR", "ARMPREF", "ARMREV", "ARMREC", "CHG90"],
+    "B": ["SMAUSA", "ARMG", "ARMR", "ARMPREF"],
+    "S": ["SRP2", "SRP1"],
+    "V": ["PBQ", "PBY"],
+    "Q": ["ARE7", "APCE7"],
+    "R": ["RVR10", "RV20"]
+  },
+  "skeletons": {
+    "A_raw": "{A}",
+    "A_rk": "rank({A})",
+    "A_gz": "group_zscore({A}, {G})",
+    "A_gr": "group_rank({A}, {G})",
+    "B_sum_even": "0.5*{A} + 0.5*{B}",
+    "B_sum_64": "0.6*{A} + 0.4*{B}",
+    "B_sum_rk": "rank(0.5*{A} + 0.5*{B})",
+    "B_sum_gz": "group_zscore(0.5*{A} + 0.5*{B}, {G})",
+    "B_diff": "rank({A}) - rank({B})",
+    "C_S_raw": "0.7*{A} + 0.3*rank({S})",
+    "K_V_raw": "0.8*{A} + 0.2*rank({V})",
+    "L_R_raw": "0.85*{A} + 0.15*rank({R})",
+    "C_S_rk": "rank(0.7*rank({A}) + 0.3*rank({S}))",
+    "D_Q_rk": "rank(0.7*rank({A}) + 0.3*rank({Q}))",
+    "E_V_rk": "rank(0.7*rank({A}) + 0.3*rank({V}))",
+    "F_R_rk": "rank(0.85*rank({A}) + 0.15*rank({R}))",
+    "G_3way": "rank(0.5*rank({A}) + 0.25*rank({S}) + 0.25*rank({Q}))",
+    "H_4way": "rank(0.45*rank({A}) + 0.25*rank({S}) + 0.15*rank({V}) + 0.15*rank({R}))",
+    "I_5way": "rank(0.40*rank({A}) + 0.20*rank({B}) + 0.20*rank({S}) + 0.10*rank({V}) + 0.10*rank({R}))",
+    "M_tsdiff": "rank(ts_delta({A}, {W}) / (ts_std_dev({A}, {W}) + 0.001))",
+    "N_argmax": "-1 * ts_arg_max({A}, {W})",
+    "O_stale": "-1 * days_from_last_change({A})"
+  },
+  "wrappers": {
+    "W0": "{OUT}",
+    "W1": "group_zscore({OUT}, {G})",
+    "W2": "rank({OUT} - group_mean({OUT}, 1, {G}))",
+    "W5": "group_rank({OUT}, {G})",
+    "W6": "rank(ts_mean({OUT}, 5))"
+  },
+  "families": {
+    "anchor_raw": ["A_raw", "A_rk", "A_gz", "A_gr"],
+    "dual_raw": ["B_sum_even", "B_sum_64", "B_sum_rk", "B_sum_gz", "B_diff"],
+    "blend_raw": ["C_S_raw", "K_V_raw", "L_R_raw"],
+    "blend_rk": ["C_S_rk", "D_Q_rk", "E_V_rk", "F_R_rk"],
+    "multiway": ["G_3way", "H_4way", "I_5way"],
+    "dynamics": ["M_tsdiff", "N_argmax", "O_stale"]
+  },
+  "axes": {
+    "W": [10, 60],
+    "G": ["industry", "subindustry"]
+  },
+  "settings_axes": {
+    "nanHandling": ["ON", "OFF"],
+    "neutralization": ["INDUSTRY", "SUBINDUSTRY"],
+    "decay": [0, 4]
+  },
+  "rationale": {
+    "mdl26_sma_arm_country_rank": "SmartEstimate 国家内 ARM 排名，本地相对质量分位（侦察裸用 S1.22 F0.94 TO13.1% PASS，最强腿）",
+    "mdl26_arm_arm_global_rank": "ARM 综合分全球排名，跨市场分析师修正质量分位（侦察裸用 S1.13 F0.88 TO12.3% PASS）",
+    "star_arm_region_rank_decimal": "StarMine ARM 区域百分位排名（小数版），全区域质量分位（侦察 S0.81 PASS）",
+    "star_arm_pref_earnings_score": "StarMine 优先盈利分，盈利质量偏好（侦察裸用 S0.87 F0.59 PASS）",
+    "star_arm_revenue_score": "StarMine 营收维度综合分，营收端基本面质量（侦察裸用 S0.82 PASS）",
+    "star_arm_recommendations_score": "StarMine 推荐维度综合分，卖方评级强度（侦察裸用 S0.77 PASS）",
+    "mdl26_arm_score_change_90": "ARM 综合分 90 日变化，中期质量修正动量（侦察裸用 S0.71 PASS）",
+    "mdl26_prsprise_pct_fy2_earnings": "次年盈利预期惊喜幅度，预期差强度（侦察 S1.02 F0.66 PASS）",
+    "mdl26_prsprise_pct_fy1_earnings": "当年盈利预期惊喜幅度，预期差强度近端口径（侦察 S0.79 PASS）",
+    "market_to_book_ratio_prev_quarter": "上季市净率，低市净率代表净资产相对便宜（侦察 S0.73 PASS）",
+    "market_to_book_ratio_last_year": "上年市净率，年度锚噪声更低（侦察 S0.79 PASS）",
+    "count_analyst_upward_revision_year_revenue_7d": "年度营收上调分析师家数 7 日，营收端修正动量（侦察 S0.86 PASS）",
+    "avg_pct_change_estimate_next_year_earnings_7d": "明年盈利一致预期 7 日修正幅度，修正动量（侦察 S1.10 PASS）"
+  }
+}
