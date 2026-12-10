@@ -5647,3 +5647,20 @@ LOW_SHARPE/LOW_FITNESS；V4 armheavy / V5 surpheavy 三条均 IS_LADDER_SHARPE F
 ⇒ 只有「PV 腿换 60d 高点位置」这个内层改造同时过 ladder 与 fitness。
 
 **产出**：`references/candidates_2026-12-10_inner_spow.md`。
+
+
+### 11. 批量2：高质量模板横向扩展（2026-12-10，60 条 FULL）
+
+**设计**：围绕成功模式（PV 腿换位置类信号 + signed_power），15 种内层模板 × 4 档 p(8/10/12/14)。
+模板 = 窗口扫描(am40/60/90/120)、价格序列(hi/lo/volume)、低点(mi60)、双位置(dual60)、
+5腿(am60pv)、权重(armwt/surpwt)、平滑(smooth)、跨度(span)、多尺度(multiscale)。
+
+**结果**：28/60 全绿。est 地板 0.384→**0.370**（`KPv77E8x` P13_smooth_p14、`QPO7GQbr` P03_am90_p14），
+F 最高 2.01（`P0x772KJ` span_p8）。est 前 10 全部 <=0.394。
+
+**成功族**（能出全绿）：am40/am60/am90/smooth/span/multiscale/amlo60/dual60/am60pv —— 全是位置类。
+**失败族**：am120（窗口过长）、argmax(high/low/volume)、纯 argmin、armwt/surpwt 权重重分配 —— 全挂 ladder/fitness。
+
+**规律确认**：est 随 p↑ 单调降（p8~0.42 → p10~0.40 → p12~0.384 → p14~0.370），signed_power 指数仍是最强降相关杠杆。
+
+**产出**：`references/candidates_2026-12-10_batch2.md`（28 条全绿明细+表达式）。额度 2884→2825（耗 59 次）。

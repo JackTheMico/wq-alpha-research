@@ -2520,3 +2520,11 @@ python scripts/novelty_audit.py --variants v.json --min-novelty 0.35 \
     对比：20d 高点位置全触发 IS_LADDER_SHARPE（太短）；ts_av_diff 价值腿 S<1.5；
     ARM/惊喜权重重分配虽 S2.0 但 IS_LADDER_SHARPE FAIL。⇒ 换内层腿时优先试「时序位置类」而非
     「权重重分配/残差类」，且窗口要够长（60d 行、20d 不行）。
+
+
+158. **位置类内层模板族 + p 扫描是稳定的低相关发动机（2026-12-10，60 条验证）**：在三腿内核上
+    把 PV 腿换成「高点/低点位置」类信号（ts_arg_max/min 的变体），配 signed_power(rank(inner),p)，
+    28/60 全绿，est 地板降到 0.370。**成功的 9 种位置模板**：am40/am60/am90、smooth(ts_mean 位置5d)、
+    span(argmax-argmin)、multiscale(am60+am20)、amlo60(low 高点)、dual60、am60pv(保留 PV)。
+    **失败**：am120(窗口>90 失效)、argmax(high/volume)、纯 argmin、armwt/surpwt 权重重分配(全 ladder FAIL)。
+    规律：窗口 40~90 最佳，>120 失效；p 每档 +2 约降 est 0.015~0.02，p=14 是最优档（再高触发 ladder FAIL）。
