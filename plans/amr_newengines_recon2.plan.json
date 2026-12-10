@@ -1,0 +1,30 @@
+{
+  "_note": "2026-12-10 补侦察：上一轮 20 腿里 5 条是网络代理瞬断(ERROR)/CANCELLED 而非字段不存在，重跑一次。CHG30 确认 unknown variable，永久剔除。",
+  "defaults": {
+    "region": "AMR",
+    "universe": "TOP600",
+    "delay": 1,
+    "neutralization": "INDUSTRY",
+    "truncation": 0.08,
+    "nanHandling": "OFF"
+  },
+  "atoms": {
+    "ARMREV": "star_arm_revenue_score",
+    "ARMREC": "star_arm_recommendations_score",
+    "ARMPREF": "star_arm_pref_earnings_score",
+    "SMAUSA": "mdl26_sma_arm_country_rank",
+    "CHG90": "mdl26_arm_score_change_90"
+  },
+  "skeletons": {
+    "RAW": "{A}",
+    "S5": "rank(ts_backfill({A}, 5))",
+    "S60": "rank(ts_backfill({A}, 60))"
+  },
+  "rationale": {
+    "star_arm_revenue_score": "StarMine 营收维度综合分，营收端基本面质量",
+    "star_arm_recommendations_score": "StarMine 推荐维度综合分，卖方评级强度",
+    "star_arm_pref_earnings_score": "StarMine 优先盈利分，盈利质量偏好",
+    "mdl26_sma_arm_country_rank": "SmartEstimate 国家内 ARM 排名，本地相对质量",
+    "mdl26_arm_score_change_90": "ARM 综合分 90 日变化，中期质量修正动量"
+  }
+}

@@ -1,0 +1,101 @@
+{
+  "_note": "AMR 新锚轮（2026-12-10）。起因：PB+修正族（amr_idioms_w）跑完 424 结构 + 1344 settings，峰值 F 只有 0.81，且 decay 精扫证明 700 条里 S>=1.5 一条都没有 —— 那一族 Ret/TO 只有 0.40，物理上到不了 F=1.0。换锚：model26 侦察挖出 mdl26_arm_arm_global_rank（S1.13 / F0.88 / TO12.3%，Ret/TO=0.607）—— 同样 7.5% 年化收益只要 1/3 的换手，信号效率比旧族高 50%。本 plan 以 ARMGL 为锚（权重 0.45~0.85），配 3 条侦察 PASS 的兄弟腿（ARMREG 0.81 / SRP2 1.02 / SRP1 0.79）做分散降 sigma 抬 S，再掺少量 PB/修正/ PV 反转腿压 PROD 相关。目标：S 从 1.13 抬到 1.58+（分散 40% 增益即可），TO 保在 12~25% 区间 → F 有望破 1.0。",
+  "defaults": {
+    "region": "AMR",
+    "universe": "TOP600",
+    "delay": 1,
+    "neutralization": "INDUSTRY",
+    "truncation": 0.08,
+    "nanHandling": "OFF"
+  },
+  "atoms": {
+    "ARMG": "mdl26_arm_arm_global_rank",
+    "SMAUSA": "mdl26_sma_arm_country_rank",
+    "ARMR": "star_arm_region_rank_decimal",
+    "ARMPREF": "star_arm_pref_earnings_score",
+    "ARMREV": "star_arm_revenue_score",
+    "ARMREC": "star_arm_recommendations_score",
+    "CHG90": "mdl26_arm_score_change_90",
+    "SRP2": "mdl26_prsprise_pct_fy2_earnings",
+    "SRP1": "mdl26_prsprise_pct_fy1_earnings",
+    "PBQ": "-1 * market_to_book_ratio_prev_quarter",
+    "PBY": "-1 * market_to_book_ratio_last_year",
+    "ARE7": "count_analyst_upward_revision_year_revenue_7d",
+    "APCE7": "avg_pct_change_estimate_next_year_earnings_7d",
+    "RVR10": "-1 * ts_delta(close, 10) / close",
+    "RV20": "-1 * ts_delta(close, 20) / close"
+  },
+  "slot_pools": {
+    "A": ["ARMG", "SMAUSA", "ARMR", "ARMPREF", "ARMREV", "ARMREC", "CHG90"],
+    "B": ["SMAUSA", "ARMG", "ARMR"],
+    "S": ["SRP2", "SRP1"],
+    "V": ["PBQ", "PBY"],
+    "Q": ["ARE7", "APCE7"],
+    "R": ["RVR10", "RV20"]
+  },
+  "skeletons": {
+    "A0_anchor": "rank(ts_backfill({A},{W}))",
+    "A1_anchor_gz": "group_zscore(ts_backfill({A},{W}), {G})",
+    "A2_anchor_tsir": "rank(ts_delta(ts_backfill({A},{W}),{W}) / (ts_std_dev(ts_backfill({A},{W}),{W}) + 0.001))",
+    "B0_AS_65": "rank(0.65*rank(ts_backfill({A},{W})) + 0.35*rank(ts_backfill({S},{W})))",
+    "B1_AS_50": "rank(0.50*rank(ts_backfill({A},{W})) + 0.50*rank(ts_backfill({S},{W})))",
+    "B2_AS_diff": "rank(ts_backfill({A},{W})) - rank(ts_backfill({S},{W}))",
+    "C0_ASR_55": "rank(0.55*rank(ts_backfill({A},{W})) + 0.30*rank(ts_backfill({S},{W})) + 0.15*rank({R}))",
+    "C1_ASR_70": "rank(0.70*rank(ts_backfill({A},{W})) + 0.15*rank(ts_backfill({S},{W})) + 0.15*rank({R}))",
+    "C2_AR_85": "rank(0.85*rank(ts_backfill({A},{W})) + 0.15*rank({R}))",
+    "D0_ASV_45": "rank(0.45*rank(ts_backfill({A},{W})) + 0.30*rank(ts_backfill({S},{W})) + 0.25*rank(ts_backfill({V},{W})))",
+    "D1_AVS_4way": "rank(0.40*rank(ts_backfill({A},{W})) + 0.25*rank(ts_backfill({S},{W})) + 0.20*rank(ts_backfill({V},{W})) + 0.15*rank(ts_backfill({Q},{W})))",
+    "E0_ASQR_5way": "rank(0.45*rank(ts_backfill({A},{W})) + 0.20*rank(ts_backfill({S},{W})) + 0.15*rank(ts_backfill({Q},{W})) + 0.10*rank(ts_backfill({V},{W})) + 0.10*rank({R}))",
+    "F0_argmax": "-1 * ts_arg_max(ts_backfill({A},{W}),{W})",
+    "F1_buck_cap": "group_rank(ts_backfill({A},{W}), bucket(rank(cap), range=\"0.1,1,0.1\"))",
+    "G0_stale": "-1 * days_from_last_change(ts_backfill({A},{W}))",
+    "H0_xint_vol": "rank(ts_backfill({A},{W})) * rank(ts_std_dev(returns,60))",
+    "K0_corr_ret": "ts_corr(rank(ts_delta(ts_backfill({A},{W}),{W})), returns, 60)",
+    "M0_resid_v": "rank(ts_backfill({A},{W}) - 0.5*rank(ts_backfill({V},{W})))",
+    "N0_dual_even": "0.5*rank(ts_backfill({A},{W})) + 0.5*rank(ts_backfill({B},{W}))",
+    "N1_dual_63": "rank(0.6*rank(ts_backfill({A},{W})) + 0.4*rank(ts_backfill({B},{W})))",
+    "N2_dual_gz": "group_zscore(0.5*rank(ts_backfill({A},{W})) + 0.5*rank(ts_backfill({B},{W})), {G})",
+    "N3_dual_S": "rank(0.70*rank(ts_backfill({A},{W})) + 0.30*rank(ts_backfill({S},{W})))",
+    "N4_dual_SR": "rank(0.60*rank(ts_backfill({A},{W})) + 0.25*rank(ts_backfill({S},{W})) + 0.15*rank({R}))"
+  },
+  "wrappers": {
+    "W0": "{OUT}",
+    "W1": "group_zscore({OUT}, {G})",
+    "W2": "rank({OUT} - group_mean({OUT}, 1, {G}))",
+    "W5": "group_rank({OUT}, {G})",
+    "W6": "rank(ts_mean({OUT}, 5))"
+  },
+  "families": {
+    "anchor": ["A0_anchor", "A1_anchor_gz", "A2_anchor_tsir"],
+    "blend2": ["B0_AS_65", "B1_AS_50", "B2_AS_diff"],
+    "blend3": ["C0_ASR_55", "C1_ASR_70", "C2_AR_85"],
+    "multiway": ["D0_ASV_45", "D1_AVS_4way", "E0_ASQR_5way"],
+    "shape": ["F0_argmax", "F1_buck_cap", "G0_stale"],
+    "coupling": ["H0_xint_vol", "K0_corr_ret", "M0_resid_v"],
+    "dual": ["N0_dual_even", "N1_dual_63", "N2_dual_gz", "N3_dual_S", "N4_dual_SR"]
+  },
+  "axes": {
+    "W": [10, 60],
+    "G": ["industry", "subindustry"]
+  },
+  "settings_axes": {
+    "nanHandling": ["OFF"],
+    "neutralization": ["INDUSTRY", "SUBINDUSTRY"],
+    "decay": [0, 4]
+  },
+  "rationale": {
+    "mdl26_arm_arm_global_rank": "ARM 综合分全球排名，跨市场分析师修正质量分位（侦察 S1.13 F0.88 TO12.3% PASS，本 plan 锚腿）",
+    "mdl26_sma_arm_country_rank": "SmartEstimate 国家内 ARM 排名，本地相对质量分位（侦察 S1.22 F0.94 TO13.1% PASS，最强腿）",
+    "star_arm_pref_earnings_score": "StarMine 优先盈利分，盈利质量偏好（侦察 S0.87 F0.59 PASS）",
+    "star_arm_revenue_score": "StarMine 营收维度综合分，营收端基本面质量（侦察 S0.82 F0.52 PASS）",
+    "star_arm_recommendations_score": "StarMine 推荐维度综合分，卖方评级强度（侦察 S0.77 F0.39 TO3.9% PASS）",
+    "mdl26_arm_score_change_90": "ARM 综合分 90 日变化，中期质量修正动量（侦察 S0.71 F0.31 PASS）",
+    "star_arm_region_rank_decimal": "StarMine ARM 区域百分位排名（小数版），全区域质量分位（侦察 S0.81 PASS）",
+    "mdl26_prsprise_pct_fy2_earnings": "次年盈利预期惊喜幅度，预期差强度（侦察 S1.02 F0.66 PASS）",
+    "mdl26_prsprise_pct_fy1_earnings": "当年盈利预期惊喜幅度，预期差强度近端口径（侦察 S0.79 PASS）",
+    "market_to_book_ratio_prev_quarter": "上季市净率，低市净率代表净资产相对便宜（侦察 S0.73 PASS）",
+    "market_to_book_ratio_last_year": "上年市净率，年度锚噪声更低（侦察 S0.79 PASS）",
+    "count_analyst_upward_revision_year_revenue_7d": "年度营收上调分析师家数 7 日，营收端修正动量（侦察 S0.86 PASS）",
+    "avg_pct_change_estimate_next_year_earnings_7d": "明年盈利一致预期 7 日修正幅度，修正动量（侦察 S1.10 PASS）"
+  }
+}

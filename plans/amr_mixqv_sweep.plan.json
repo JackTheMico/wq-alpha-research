@@ -1,0 +1,49 @@
+{
+  "_note": "L_MIX_qv 族的 settings 精扫（2026-12-10 结构轮之后）。结构轮 424 条里只有这一族到 S1.58，但 F 0.73 全部卡在 Fitness 上，原因是 TO 35%。F = S·√(Ret/max(TO,0.125))，TO 在 0.125 之上时降 TO 是唯一杠杆，所以只扫 decay[4,8,16,30] × 中性化[INDUSTRY,SUBINDUSTRY]，不动结构。",
+  "defaults": {
+    "region": "AMR",
+    "universe": "TOP600",
+    "delay": 1,
+    "neutralization": "INDUSTRY",
+    "truncation": 0.08,
+    "nanHandling": "OFF"
+  },
+  "atoms": {
+    "PBQ": "-1 * market_to_book_ratio_prev_quarter",
+    "PBY": "-1 * market_to_book_ratio_last_year",
+    "APCE7": "avg_pct_change_estimate_next_year_earnings_7d",
+    "ARE7": "count_analyst_upward_revision_year_revenue_7d",
+    "RVR10": "-1 * ts_delta(close, 10) / close",
+    "RV20": "-1 * ts_delta(close, 20) / close"
+  },
+  "slot_pools": {
+    "V": ["PBQ", "PBY"],
+    "Q": ["APCE7", "ARE7"],
+    "R": ["RVR10", "RV20"]
+  },
+  "skeletons": {
+    "L_MIX_qv": "rank(0.35*rank(ts_backfill({V},{W})) + 0.50*rank(ts_backfill({Q},{W})) + 0.15*rank({R}))",
+    "L_MIX_vq": "rank(0.50*rank(ts_backfill({V},{W})) + 0.35*rank(ts_backfill({Q},{W})) + 0.15*rank({R}))",
+    "M_SMOOTH_qv": "rank(0.35*rank(ts_backfill({V},{W})) + 0.50*rank(ts_mean(ts_backfill({Q},{W}),10)) + 0.15*rank(ts_mean({R},10)))"
+  },
+  "wrappers": {
+    "W0": "{OUT}",
+    "W1": "group_zscore({OUT}, {G})",
+    "W4": "winsorize(rank({OUT}), std=4)",
+    "W5": "group_rank({OUT}, {G})",
+    "W6": "rank(ts_mean({OUT}, 5))"
+  },
+  "axes": {
+    "W": [10, 60],
+    "G": ["industry", "subindustry"]
+  },
+  "settings_axes": {
+    "decay": [4, 8, 16, 30]
+  },
+  "rationale": {
+    "market_to_book_ratio_prev_quarter": "上季市净率，低市净率代表净资产相对便宜（侦察 S0.73 PASS）",
+    "market_to_book_ratio_last_year": "上年市净率，年度锚噪声更低（侦察 S0.79 PASS）",
+    "avg_pct_change_estimate_next_year_earnings_7d": "明年盈利一致预期 7 日修正幅度，修正动量（侦察 S1.10 PASS）",
+    "count_analyst_upward_revision_year_revenue_7d": "年度营收上调分析师家数 7 日，营收端修正动量（侦察 S0.86 PASS）"
+  }
+}

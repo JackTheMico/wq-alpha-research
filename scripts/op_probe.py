@@ -143,6 +143,18 @@ PROBES: dict[str, list[tuple[str, str]]] = {
     "L": [  # 安全阀（已经是历史验证过的，探一遍确认语法）
         ("mix", "rank(0.7 * rank(ts_backfill(close, 10)) + 0.3 * rank(-1 * ts_delta(close, 10) / close))"),
     ],
+    "M": [  # 换手控制（压 TO 抬 F 的杠杆，见经验 141）
+        # 注意：hump / ts_target_tvr_* 的第 2 个参数是**关键字属性**，
+        # 写成位置参数会报 "Invalid number of inputs : 2, should be exactly 1 input(s)"
+        ("hump", "hump(rank(close), hump=0.01)"),
+        ("hump_decay", "hump_decay(rank(close), 0.1)"),
+        ("ts_target_tvr", "ts_target_tvr(rank(close), target_tvr=0.1)"),
+        ("ts_target_tvr_hump", "ts_target_tvr_hump(rank(close), target_tvr=0.1)"),
+        ("ts_target_tvr_decay", "ts_target_tvr_decay(rank(close), target_tvr=0.1)"),
+        ("ts_decay_linear", "ts_decay_linear(rank(close), 5)"),
+        ("ts_decay_exp_window", "ts_decay_exp_window(rank(close), 5, factor=0.5)"),
+        ("jump_decay", "jump_decay(rank(close), 0.1)"),
+    ],
 }
 
 ALL_IDIOMS = sorted(PROBES)

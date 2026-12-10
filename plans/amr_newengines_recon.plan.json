@@ -1,0 +1,58 @@
+{
+  "_note": "第二轮新料侦察（2026-12-10）。背景：model31 自由字段只剩 PB（经验 139）；PB+修正族的宽口径 plan 跑完 424 结构 + 1344 settings，峰值 F 只有 0.81，够不到平台线 1.0 —— 这一族封顶。所以换引擎，两路并行：① model26 里 120 个未被占用的 StarMine/ARM 子分（star_arm_revenue_score / recommendations_score / pref_earnings_score / surprise 系列 / pbakliwal 组件），它们是 global_percentile_rank_score 的兄弟分但不同子口径；② model239 做空融券（cov 0.95，与基本面完全正交，PROD 风险最低）。全部 VECTOR 的先 vec_avg 聚合（经验 130）。",
+  "defaults": {
+    "region": "AMR",
+    "universe": "TOP600",
+    "delay": 1,
+    "neutralization": "INDUSTRY",
+    "truncation": 0.08,
+    "nanHandling": "OFF"
+  },
+  "atoms": {
+    "ARMREV": "star_arm_revenue_score",
+    "ARMREC": "star_arm_recommendations_score",
+    "ARMPREF": "star_arm_pref_earnings_score",
+    "ARMREG": "star_arm_region_rank_decimal",
+    "ARMGL": "mdl26_arm_arm_global_rank",
+    "SMAUSA": "mdl26_sma_arm_country_rank",
+    "CHG30": "mdl26_arm_score_change_30",
+    "CHG90": "mdl26_arm_score_change_90",
+    "CHGM": "star_arm_score_change_1m",
+    "SRP1": "mdl26_prsprise_pct_fy1_earnings",
+    "SRP2": "mdl26_prsprise_pct_fy2_earnings",
+    "SRPR": "mdl26_prsprise_f12m_revenue",
+    "PBKL": "stock_model_score_pbakliwal",
+    "PBKP": "stock_percentile_ranking_pbakliwal",
+    "LENDN": "vec_avg(aggregated_lending_contract_count)",
+    "RATENC": "vec_avg(aggregated_loan_rate_non_cash_collateral)",
+    "AGE": "vec_avg(average_contract_age_aggregated)",
+    "ACTCH": "vec_avg(activity_change_aggregated_metric)",
+    "XACT": "vec_avg(cross_sectional_activity_difference_agg)",
+    "SISCORE": "vec_avg(daily_short_interest_model_score)"
+  },
+  "skeletons": {
+    "R0": "rank(ts_backfill({A}, 60))"
+  },
+  "rationale": {
+    "star_arm_revenue_score": "StarMine 营收维度综合分，营收端基本面质量",
+    "star_arm_recommendations_score": "StarMine 推荐维度综合分，卖方评级强度",
+    "star_arm_pref_earnings_score": "StarMine 优先盈利分，盈利质量偏好",
+    "star_arm_region_rank_decimal": "StarMine ARM 区域百分位排名（小数版），全区域质量分位",
+    "mdl26_arm_arm_global_rank": "ARM 全球排名，跨市场质量分位",
+    "mdl26_sma_arm_country_rank": "SmartEstimate 国家内 ARM 排名，本地相对质量",
+    "mdl26_arm_score_change_30": "ARM 综合分 30 日变化，质量修正动量",
+    "mdl26_arm_score_change_90": "ARM 综合分 90 日变化，中期质量修正动量",
+    "star_arm_score_change_1m": "ARM 综合分 1 月变化，短期质量修正动量",
+    "mdl26_prsprise_pct_fy1_earnings": "当年盈利预期惊喜幅度，预期差强度",
+    "mdl26_prsprise_pct_fy2_earnings": "次年盈利预期惊喜幅度，预期差强度另一口径",
+    "mdl26_prsprise_f12m_revenue": "未来 12 月营收预期惊喜，营收端预期差",
+    "stock_model_score_pbakliwal": "多因子综合选股模型分，质量与估值联合打分",
+    "stock_percentile_ranking_pbakliwal": "多因子综合分百分位排名，横截面相对位置",
+    "aggregated_lending_contract_count": "融券借贷合约数量，做空供给充裕度指标",
+    "aggregated_loan_rate_non_cash_collateral": "非现金担保融券利率，做空成本与拥挤度",
+    "average_contract_age_aggregated": "融券合约平均账龄，做空头寸的新旧程度",
+    "activity_change_aggregated_metric": "融券活动变化综合指标，做空压力边际变化",
+    "cross_sectional_activity_difference_agg": "做空活动截面差异，相对同业的空头活跃度",
+    "daily_short_interest_model_score": "每日空头持仓模型分，做空拥挤度综合打分"
+  }
+}

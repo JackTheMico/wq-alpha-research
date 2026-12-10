@@ -1,0 +1,46 @@
+{
+  "_note": "AMR 新数据集侦察（2026-12-10）。model31 的自由字段只剩 PB 一族能用（经验 139），要出第二条 alpha 必须换数据集（经验 114）。这里挑两个与现有库正交的方向：① model239 做空/融券模型（cov 0.95、8 字段、几乎无人用）—— 与全部基本面 alpha 天然正交，PROD 风险最低；② alpha_factor_lib 因子库（107 字段、cov 0.67）里的价量反转/波动类因子 —— 经验 128 说 PV 反转腿是 PROD 的钥匙。两者都是 VECTOR 字段，必须先 vec_avg 聚合才能进 ts_*（经验 130）。",
+  "defaults": {
+    "region": "AMR",
+    "universe": "TOP600",
+    "delay": 1,
+    "neutralization": "INDUSTRY",
+    "truncation": 0.08,
+    "nanHandling": "OFF"
+  },
+  "atoms": {
+    "LENDN": "vec_avg(aggregated_lending_contract_count)",
+    "RATENC": "vec_avg(aggregated_loan_rate_non_cash_collateral)",
+    "RATEC": "vec_avg(aggregated_loan_rate_cash_collateral)",
+    "AGE": "vec_avg(average_contract_age_aggregated)",
+    "ACTCH": "vec_avg(activity_change_aggregated_metric)",
+    "XACT": "vec_avg(cross_sectional_activity_difference_agg)",
+    "XMET": "vec_avg(cross_sectional_metric_difference_agg)",
+    "SISCORE": "vec_avg(daily_short_interest_model_score)",
+    "REV5": "vec_avg(five_day_price_reversal_2)",
+    "P52H": "vec_avg(closing_price_to_52_week_high)",
+    "VOL12": "vec_avg(annualized_12m_price_volatility)",
+    "TURN6": "vec_avg(adjusted_six_month_share_turnover_2)",
+    "MGROWN": "vec_avg(active_manager_ownership_level)",
+    "MCHG": "vec_avg(change_ownership_level_all_managers)"
+  },
+  "skeletons": {
+    "R0": "rank(ts_backfill({A}, 60))"
+  },
+  "rationale": {
+    "aggregated_lending_contract_count": "融券借贷合约数量，做空供给充裕度指标",
+    "aggregated_loan_rate_non_cash_collateral": "非现金担保融券利率，做空成本与拥挤度",
+    "aggregated_loan_rate_cash_collateral": "现金担保融券利率，做空成本另一口径",
+    "average_contract_age_aggregated": "融券合约平均账龄，做空头寸的新旧程度",
+    "activity_change_aggregated_metric": "融券活动变化综合指标，做空压力边际变化",
+    "cross_sectional_activity_difference_agg": "做空活动截面差异，相对同业的空头活跃度",
+    "cross_sectional_metric_difference_agg": "做空指标截面差异，相对同业的空头成本差",
+    "daily_short_interest_model_score": "每日空头持仓模型分，做空拥挤度综合打分",
+    "five_day_price_reversal_2": "五日价格反转因子，短期超跌反弹信号",
+    "closing_price_to_52_week_high": "收盘价相对 52 周高点位置，动量与心理关口",
+    "annualized_12m_price_volatility": "年化 12 月价格波动率，低波动溢价",
+    "adjusted_six_month_share_turnover_2": "调整后六月换手率，流动性与投机热度",
+    "active_manager_ownership_level": "主动管理人持股水平，机构持仓强度",
+    "change_ownership_level_all_managers": "全部管理人持股变化，机构增减持动量"
+  }
+}

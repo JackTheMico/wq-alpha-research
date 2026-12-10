@@ -2113,3 +2113,77 @@ python scripts/novelty_audit.py --variants v.json --min-novelty 0.35 \
     排空器不再展开 plan，只从过滤后的变体文件建池（plan 仅提供 defaults / rationale / 门槛），
     并且仍然给每条算 payload hash 去重。⇒ 换皮组（同一结构换权重/窗口）可以在**进入额度之前**就砍掉。
     限制：`--variants` 必须与 `--plan` 搭配（变体文件不带 region/universe/neutralization）。
+
+141. **★★★ Fitness 的分段阈值：TO ≤ 12.5% 之后，再降换手对 F 一分钱也不值（2026-12-10 定量确认）**
+
+    `F = S · √(Ret / max(TO, 0.125))`。分母里有 `max(TO, 0.125)`，所以：
+
+    - **TO > 12.5%**：降 TO 直接抬 F，这是唯一杠杆 —— 但代价是 S 同步掉。
+    - **TO ≤ 12.5%**：分母锁死在 0.125，**再降 TO 对 F 零收益**。此时唯一杠杆是抬 S。
+
+    这条把「平台线 S≥1.58 & F≥1.0」拆成两个完全不同的战场：
+
+    | TO 区间 | S=1.58 时 F=1.0 所需的 Ret | 该打什么 |
+    |---|---|---|
+    | 30%（旧 PB+修正族） | 14.0% | 抬收益（几乎不可能） |
+    | 19% | 9.0% | 降 TO + 抬收益 |
+    | **≤12.5%** | **5.0%** | **只抬 S（分散化）** |
+
+    ⇒ 这解释了 2026-12-10 那两轮的全部结果：PB+修正族最好 S1.58/TO35.5%/Ret7.6% → F0.73；
+    decay 精扫把 TO 压到 19.4% 但 S 掉到 1.29 → F0.81，**沿 F=S√(Ret/TO) 曲线滑，永远够不到 1.0**。
+    也解释了为什么 decay 16/30 是纯损耗（中位 S 0.65/0.70，TO 6.5%/9.0%，F 反而 0.38/0.41）。
+    **战术结论：先找 TO ≤12.5% 的低换手信号，然后只做一件事 —— 用低相关腿部分散化把 S 从 1.1 抬到 1.58。**
+
+142. **★★★ AMR 近两周最强的新引擎是 model26 的 SmartEstimate/ARM 排名族（2026-12-10，两轮 155 条侦察）**
+
+    第一轮（20 腿 × 3 骨架 × 2 decay = 120 条）+ 补侦察（5 腿 30 条），单腿侦察线 S≥0.71：
+
+    | 腿 | S | F | TO | Ret/TO | 备注 |
+    |---|---:|---:|---:|---:|---|
+    | `mdl26_sma_arm_country_rank` | **1.22** | **0.94** | 13.1% | 0.593 | 最强，单腿已贴住 F=1.0 |
+    | `mdl26_arm_arm_global_rank` | **1.13** | **0.88** | 12.3% | 0.607 | |
+    | `star_arm_pref_earnings_score` | 0.87 | 0.59 | 12.2% | — | |
+    | `star_arm_revenue_score` | 0.82 | 0.52 | 11.3% | — | |
+    | `star_arm_region_rank_decimal` | 0.81 | 0.53 | 7.7% | — | |
+    | `mdl26_prsprise_pct_fy2_earnings` | 1.02 | 0.66 | 10.9% | 0.61 | |
+    | `mdl26_prsprise_pct_fy1_earnings` | 0.79 | 0.45 | 10.7% | — | |
+    | `star_arm_recommendations_score` | 0.77 | 0.39 | 3.9% | — | |
+    | `mdl26_arm_score_change_90` | 0.71 | 0.31 | 16.5% | — | |
+
+    **三个反直觉的细节：**
+
+    1. **最好的变体全是 `RAW`**（骨架 = `{A}`，字段裸用，不加 `rank(ts_backfill(...))`）。这些字段本身
+       已经是 0~1 的百分位排名，`rank` 近乎幂等，`ts_backfill` 只是把信号冻成陈旧值，纯亏。
+    2. **`mdl26_arm_score_change_30` 不存在**（`unknown variable`），别照名字类推 `_90` 一定在。
+    3. **融券 model239 六个口径全废**：`aggregated_lending_contract_count` 0.12 / `daily_short_interest_model_score`
+       0.32 / `average_contract_age_aggregated` 0.03 / `cross_sectional_activity_difference_agg` −0.06 /
+       `aggregated_loan_rate_non_cash_collateral` −0.18 / `activity_change_aggregated_metric` **−0.59**。
+       "与基本面正交所以 PROD 风险低"这个理由很好，但**信号本身就负**，正交没有意义。
+
+143. **★★ 侦察里成批的 `ProxyError` / `CANCELLED` 是网络瞬断，不是字段不存在 —— 必须看 message 再决定弃腿（2026-12-10）**
+
+    第一轮 20 条腿里 6 条没出结果，其中：
+    - `mdl26_arm_score_change_30` → `unknown variable`（真死）
+    - `star_arm_revenue_score` / `_recommendations_score` / `_pref_earnings_score` →
+      `批次异常：ProxyError('Unable to connect to proxy', RemoteDisconnected(...))`（瞬断）
+    - `mdl26_sma_arm_country_rank` / `mdl26_arm_score_change_90` → `CANCELLED`（连带取消）
+
+    ⇒ **重跑这 5 条，5 条全 PASS**，其中 `mdl26_sma_arm_country_rank` 是整轮最强的腿（S1.22/F0.94）。
+    如果按"没结果 = 没信号"处理，就会把最好的引擎扔进垃圾桶。
+    **规矩：侦察报告里凡是没有数值的腿，先去 `recon.jsonl` 读 `message`，区分 `unknown variable`（弃）与
+    网络/取消（重跑）。重跑成本 5 腿 30 条 = 0.6% 额度。**
+
+144. **★★ `hump` / `ts_target_tvr_*` 的第 2 个参数是关键字属性，写成位置参数会被算成"两个输入"（2026-12-10 探针）**
+
+    AMR/TOP600 上的实测（`references/op_availability.json`）：
+
+    | 算子 | 实测结果 |
+    |---|---|
+    | `hump(rank(close), 0.01)` | ❌ `Invalid number of inputs : 2, should be exactly 1 input(s)`（位置参数不算参数） |
+    | `ts_target_tvr_hump(rank(close), 0.1)` | ❌ `Required attribute "target_tvr" must have a value` |
+    | `hump_decay` / `ts_target_tvr` / `ts_decay_exp_window` / `jump_decay` | ❌ `unknown operator`（不可用） |
+    | `ts_decay_linear` | ✅ OK |
+
+    ⇒ 正确写法是 `hump(x, hump=0.01)`、`ts_target_tvr_hump(x, target_tvr=0.1)`。
+    结合经验 141：这两个算子只在 **TO > 12.5%** 时才有意义（把 TO 拽回阈值以下），
+    TO 已经低于 12.5% 的锚族上用它 = 白烧额度。
