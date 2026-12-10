@@ -2469,12 +2469,25 @@ python scripts/novelty_audit.py --variants v.json --min-novelty 0.35 \
     ① **DD/Ret 单调下降**（0.69→0.38）—— 中间票本来就是噪声，剔掉它们减少了回撤；
     ② **与 ACTIVE 的相关单调下降**（0.540→0.496）—— 别人都在做"温和加权"，
     极端化权重后 PnL 形态自然岔开。⇒ **这是目前唯一一个同时抬 F、降 DD、降相关的免费杠杆。**
-    **p 的上限待探**（4 仍单调，可试 5/6/8），但注意 p 越大 TO 略升（16.6%）且可能触发
-    `CONCENTRATED_WEIGHT`，需在 p=6 附近设闸。
+    **上限已探到（追加两轮 20 条 FULL，17 全绿，0 错配）**：
 
-    **排产更新**：`est corr` 首次跌破 0.5，`PROD_CORRELATION ≤0.7` 的余量从此充足。
-    候选清单 `references/candidates_2026-12-10_spow.md`，提交队列按 est 升序：
-    `kqvPG33z → 9q8pMwwr → zqgNG55E → pwxNG67x → kqvPGnng`。
+    1. **外层 p 的极限是 12**：`blJQA7Rq`（ET1, p=12）est **0.404** / S1.96 / F1.71 / TO19.5%；
+       p≥15 触发 `IS_LADDER_SHARPE` FAIL（子区间一致性被打散），别再往上加。
+       `xAVNWg2l`（p=10）est 0.420、`E5NGLJ8r`（p=8）est 0.439 / F1.80。
+    2. **腿与 p 有交互**：ET1 腿在 p=4~12 全程 S≥1.96/F≥1.71，是"高 p 专用腿"；
+       GP1 腿 p≥8 后掉到 S1.70/F1.35（失效）。⇒ **p 每加一档都要换回 ET1 腿复核。**
+    3. **内层整形是第二条正交路径**：`signed_power(rank(f),p)` 作用在**每条腿内部**再线性合成，
+       `SPIN8__ET1` `LLEG3OZL` est **0.389**（全场最低），但 F 只有 1.35、TO 22.1%；
+       且内层 p 越大 F **越低**（SPIN2 F1.62 → SPIN8 F1.35），与外层趋势相反。
+       ⇒ 内层牺牲质量换相关，适合当 `SELF_CORRELATION` 撞墙时的备份，不做首选。
+    4. **价值腿第三口径**：`EY12`（12个月盈利收益率）配高 p 有效（SP8__EY12 est 0.454 / S2.01 / F1.75）；
+       MSLY 高 p 挂 ladder、低 p 相关 0.667，**不可用**。`CONCENTRATED_WEIGHT` 在 p=12 仍 PASS。
+
+    **排产更新**：`est corr` 从 0.540 降到 **0.389**，`PROD_CORRELATION ≤0.7` 余量极充足。
+    候选清单 `references/candidates_2026-12-10_spow.md`（**37 条总表**，头部 18 条指标表），
+    提交队列按「est 低且 F 高」：`xAVNWg2l`(0.420/F1.76) → `E5NGLJ8r`(0.439/F1.80) →
+    `blJQA7Rq`(0.404/F1.71) → `kqvPG33z`(0.496/F1.85)；撞 SELF 再换
+    `LLEG3OZL`(内层0.389) / `N1Lb81Kg`(EY12 0.454) 这两个结构最岔开的备份。
 
     **校验实践**：本轮在脚本里内置了「用 alpha_id 回查 `regular.code` 覆盖本地表达式」的钩子，
     结果 **0/20 错配**（对比经验 153 第一版的 18/19 错配）。
