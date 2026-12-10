@@ -29,6 +29,15 @@ BASE_PRICE_FIELDS = {
 TOKEN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 RATIONALE_MIN_LEN = 10
 
+# 兜底提取时要排除的算子名（裸字段四则运算里不会出现真字段叫这些名字）
+try:  # expr_structure 里有全量算子表；单独拷走 static_check 时也能跑
+    from expr_structure import OPERATORS as _EXPR_OPERATORS  # noqa: E402
+
+    KNOWN_OPERATORS: set[str] = set(_EXPR_OPERATORS) | SIGNAL_OPERATORS | GROUP_OPERATORS
+except Exception:  # pragma: no cover
+    KNOWN_OPERATORS = set(SIGNAL_OPERATORS) | set(GROUP_OPERATORS)
+KNOWN_OPERATORS |= {"neut", "vector_neut", "bucket", "range"}
+
 
 def _tokenize(expr: str) -> list[str]:
     """提取表达式中的所有标识符。"""
@@ -78,6 +87,11 @@ def extract_signal_fields(expr: str) -> set[str]:
     2. 除法右侧字段视为分母，不检查
     3. 分组算子的分组键参数不检查
     4. 基础价量白名单不检查
+
+    ⚠️ 2026-12-10 修：早先版本对「参数里带算术的裸字段」会提取为空集——
+    `ts_backfill(-1 * market_to_sales_ratio_last_quarter, 10)` 返回 `set()`，
+    于是 **ACTIVE 池护栏和拥挤度护栏对这类字段全部失明**（实测 `-1 * field` 这种最常见写法
+    完全绕过检查）。现在：参数里没有函数调用时，按「标识符 − 算子名」兜底全部收为信号字段。
     """
     if not expr:
         return set()
@@ -85,11 +99,13 @@ def extract_signal_fields(expr: str) -> set[str]:
     signal_fields: set[str] = set()
     denom_fields: set[str] = set()
     group_key_fields: set[str] = set()
+    saw_call = False
 
     # 遍历所有函数调用：name(args)
     func_pattern = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(")
     for m in func_pattern.finditer(expr):
         op = m.group(1)
+        saw_call = True
         open_idx = m.end() - 1  # '(' 的位置
         close_idx = _find_matching_paren(expr, open_idx)
         if close_idx < 0:
@@ -128,6 +144,16 @@ def extract_signal_fields(expr: str) -> set[str]:
                 else:
                     # 参数是嵌套表达式，递归提取
                     signal_fields.update(extract_signal_fields(arg))
+
+    # 兜底：整段表达式里没有任何函数调用（如 `-1 * some_field`），
+    # 就把它当成「裸字段四则运算」，所有非算子名标识符都算信号字段。
+    if not saw_call:
+        # 命名参数（`std=4`、`range="0,1,0.1"`）里的名字不是字段，先剃掉
+        bare = re.sub(r"\b[A-Za-z_][A-Za-z0-9_]*\s*=(?!=)", " ", expr or "")
+        for tok in _tokenize(bare):
+            if tok in KNOWN_OPERATORS or tok in BASE_PRICE_FIELDS:
+                continue
+            signal_fields.add(tok)
 
     # 移除分母和分组键
     signal_fields -= denom_fields

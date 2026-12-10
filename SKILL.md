@@ -2060,3 +2060,56 @@ python scripts/novelty_audit.py --variants v.json --min-novelty 0.35 \
     `references/op_availability.json`，之后所有 plan 直接查缓存（`--show` 零额度）。
     这比"写了一整份 plan 结果整批 unknown operator、一条坏变体毒死 4–6 条批次"便宜三个数量级
     （与经验 130 同源）。
+
+137. **★★★ `static_check` 的字段抽取对 `-1 * field` 这类最常见写法返回空集，ACTIVE 护栏与拥挤度护栏双双失明（2026-12-10 修）**
+    症状：`extract_signal_fields("rank(ts_backfill(-1 * market_to_sales_ratio_last_quarter,10))")`
+    返回 **`set()`** —— 因为递归进入 `-1 * field` 后内部**没有任何函数调用**，
+    旧实现的 `func_pattern` 循环空转，直接返回空集。
+    后果不是"少报一个字段"，而是**两条最重要的仿真前护栏对 `-1 * 字段` 完全失效**：
+    ACTIVE 池撞车检测不到（会白跑一批注定撞 SELF 的变体）、
+    拥挤度检测不到（会白跑高 alphaCount 字段）。
+    修法：递归时若整段没有函数调用，按「标识符 − 算子名 − 基础价量 − 命名参数名」兜底收为信号字段
+    （`std=4` 这种 kwargs 必须先剃掉，否则会把 `std` 当成字段）。
+    ⇒ **改了这段代码必须回归三条用例**：`-1 * field` 抽到字段、`winsorize(..., std=4)` 抽不到 `std`、
+    `rank(-1*ts_delta(close,10)/close)` 抽空（纯价量合法豁免）。
+
+138. **★★★ 「展开条数」不是「真赌注数」：11808 条展开只有 483 个结构（2026-12-10 度量）**
+    把 `amr_idioms` 全量展开后按「数字抹成 #」归一化去重，得到 **483 个结构**，
+    平均每个结构 **24.45 条**（×2 窗口 × 2 中性化 × 3 decay × 权重组合）。
+    也就是说，一份写着"11808 条变体、方言熵 5.78 bit"的 plan，**真实的独立赌注只有 483 个**。
+    这和 `amr_m31_retboost`（2772 条 / 方言熵 0.3 bit）是同一个病，只是隐蔽得多：
+    plan 层的多样性指标（骨架间相似度）合格，**展开层的倍数全在数值轴上**。
+    ⇒ 铺量前除了 `--diversity-report`，还要跑一次**结构去重统计**：
+    `python dedupe_struct.py plans/p.json out.json` —— 输出的「结构 N 个」才是今天真正的赌注数。
+    正确顺序是：**先跑 N 个结构各一条（省额度、信息密度最高），等某几族冒头后再回头扫它们的 settings**。
+    反过来（一上来把 24 倍 settings 全摊开）等于用 24 倍额度换 1 倍信息。
+
+139. **★★★ AMR model31 的自由字段里只有 PB 族有信号，质量/杠杆/现金流/应计全死（2026-12-10，16 腿 96 条侦察）**
+    前提：ACTIVE 池已占 `market_to_sales_ratio_last_quarter` / `cashflow_factor_score_change_1q` /
+    `global_percentile_rank_score`（就是昨天交的那条），所以 model31 只剩 230 个自由字段。
+    挑 16 条覆盖 7 个经济维度做单腿侦察（`rank(ts_backfill(f,60))`，AMR/TOP600/d1/INDUSTRY）：
+
+    | 腿 | S | TO | 判定 |
+    |---|---:|---:|---|
+    | `market_to_book_ratio_last_year`（PBY，取负） | **0.79** | 1.8% | PASS |
+    | `market_to_book_ratio_prev_quarter`（PBQ，取负） | **0.73** | 1.7% | PASS |
+    | `dividends_per_share_last_quarter` | 0.29 | 2.3% | FAIL |
+    | `mdl31_roe_pct_t4q` / `_last_y` / `return_on_equity_percent_last_year` | 0.27 / 0.11 / 0.11 | 2% | FAIL |
+    | `mdl31_om_pct_last_qtr`（经营利润率） | 0.26 | 3.0% | FAIL |
+    | `book_value_per_share_last_year` / `mdl31_bv_share_prior_qtr` | 0.27 / 0.23 | 2% | FAIL |
+    | `mdl31_erq_re_rk_prior_qtr`（盈余质量排名） | 0.02 | 2.4% | FAIL |
+    | `mdl31_fcf_mm_last_y`（取负） / `mdl31_acc_chg_1_qtr`（取负） | −0.07 / −0.26 | 2–5% | FAIL |
+
+    ⇒ **model31 只有一个引擎（PB 价值），而 PB 与已被占用的 MS 同属价值族且高度共线**
+    （经验 115 早就写过"MB 必须去掉，与 MS 共线"）。所以这一族的第二条 alpha 不是换骨架能解的，
+    必须**换数据集**（经验 114）。另附一条成本课：`recon_legs.py` 的 rationale 门槛是 **≥10 字**，
+    文案写短了会整批被静态检查拦下（`book_value_per_share_last_year 缺少经济学解释`），
+    白白多花一次登录 + 一轮准备。
+
+140. **★★ `sim_drain.py --variants` 把「原创性审计」接到「排空循环」上（2026-12-10 新增）**
+    之前 `--write-filtered` 的产物只能喂 `simulate_batch --file`，而排空循环只吃 plan，
+    于是"审计 → 过滤 → 排空"中间必须手工搬运，实务上就没人做。
+    现在：`python scripts/sim_drain.py --plan p.json --variants filtered.json ...`，
+    排空器不再展开 plan，只从过滤后的变体文件建池（plan 仅提供 defaults / rationale / 门槛），
+    并且仍然给每条算 payload hash 去重。⇒ 换皮组（同一结构换权重/窗口）可以在**进入额度之前**就砍掉。
+    限制：`--variants` 必须与 `--plan` 搭配（变体文件不带 region/universe/neutralization）。

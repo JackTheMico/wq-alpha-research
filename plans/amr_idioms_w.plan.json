@@ -1,0 +1,77 @@
+{
+  "_note": "AMR 方言宽口径轮（2026-12-10）。与 amr_idioms 的区别：原子腿全部换成「不在 ACTIVE 字段池里」的自由腿 —— 价值锚用 PB 季/年两口径（侦察 PASS 0.73/0.79），质量锚用修正族三条自由腿（APCE7 1.10 / AUC14 0.89 / ARE7 0.86），并固定掺 10~15% PV 反转腿对冲 PROD（经验 128）。18 骨架 × 7 wrapper × 6 组合 ≈ 750 个结构不同的真赌注。",
+  "defaults": {
+    "region": "AMR",
+    "universe": "TOP600",
+    "delay": 1,
+    "neutralization": "INDUSTRY",
+    "truncation": 0.08,
+    "nanHandling": "OFF"
+  },
+  "atoms": {
+    "PBQ": "-1 * market_to_book_ratio_prev_quarter",
+    "PBY": "-1 * market_to_book_ratio_last_year",
+    "APCE7": "avg_pct_change_estimate_next_year_earnings_7d",
+    "ARE7": "count_analyst_upward_revision_year_revenue_7d",
+    "RVR10": "-1 * ts_delta(close, 10) / close",
+    "RV20": "-1 * ts_delta(close, 20) / close"
+  },
+  "slot_pools": {
+    "V": ["PBQ", "PBY"],
+    "Q": ["APCE7", "ARE7"],
+    "R": ["RVR10", "RV20"]
+  },
+  "skeletons": {
+    "L_MIX_vq": "rank(0.50*rank(ts_backfill({V},{W})) + 0.35*rank(ts_backfill({Q},{W})) + 0.15*rank({R}))",
+    "L_MIX_qv": "rank(0.35*rank(ts_backfill({V},{W})) + 0.50*rank(ts_backfill({Q},{W})) + 0.15*rank({R}))",
+    "A_RES_v": "rank(ts_backfill({V},{W}) - 0.5*rank(ts_backfill({Q},{W})))",
+    "A_RES_q": "rank(ts_backfill({Q},{W}) - 0.5*rank(ts_backfill({V},{W})))",
+    "D_SPRD_vq": "rank(ts_backfill({V},{W})) - rank(ts_backfill({Q},{W}))",
+    "B_TSDR_v": "rank(ts_delta(ts_backfill({V},{W}),{W}) / (ts_std_dev(ts_backfill({V},{W}),{W}) + 0.001))",
+    "B_TSDR_q": "rank(ts_delta(ts_backfill({Q},{W}),{W}) / (ts_std_dev(ts_backfill({Q},{W}),{W}) + 0.001))",
+    "G_ACC_v": "rank(ts_mean(ts_backfill({V},{W}),10) - ts_mean(ts_backfill({V},{W}),120))",
+    "G_ACC_q": "rank(ts_delta(ts_delta(ts_backfill({Q},{W}),20),20))",
+    "C_GATE_vol": "trade_when(ts_delta(volume,{Wg}) > 0, rank(ts_backfill({V},{W})), -1)",
+    "C_GATE_vola": "trade_when(ts_std_dev(returns,20) > ts_mean(ts_std_dev(returns,60),20), rank(ts_backfill({Q},{W})), -1)",
+    "E_SHAPE_rec": "-1 * ts_arg_max(ts_backfill({V},{W}),{W}) + -1 * ts_arg_max(ts_backfill({Q},{W}),{W})",
+    "E_SHAPE_stale": "-1 * days_from_last_change(ts_backfill({Q},{W}))",
+    "F_BUCK_cap": "group_rank(ts_backfill({V},{W}), bucket(rank(cap), range=\"0.1,1,0.1\"))",
+    "F_BUCK_liq": "group_zscore(ts_backfill({Q},{W}), bucket(rank(ts_mean(volume,20)), range=\"0.2,1,0.2\"))",
+    "H_XINT_v": "rank(ts_backfill({V},{W})) * rank(ts_std_dev(returns,60))",
+    "H_XINT_q": "rank(ts_backfill({Q},{W})) * rank(ts_mean(volume,20))",
+    "K_VALID_corr": "ts_corr(rank(ts_delta(ts_backfill({Q},{W}),{W})), returns, 60)",
+    "K_VALID_corrz": "ts_corr(rank(ts_backfill({V},{W})), returns, 120)"
+  },
+  "wrappers": {
+    "W0": "{OUT}",
+    "W1": "group_zscore({OUT}, {G})",
+    "W2": "rank({OUT} - group_mean({OUT}, 1, {G}))",
+    "W3": "signed_power(rank({OUT}), 0.5)",
+    "W4": "winsorize(rank({OUT}), std=4)",
+    "W5": "group_rank({OUT}, {G})",
+    "W6": "rank(ts_mean({OUT}, 5))"
+  },
+  "families": {
+    "orthogonalize": ["A_RES_v", "A_RES_q", "D_SPRD_vq", "L_MIX_vq", "L_MIX_qv"],
+    "dynamics": ["B_TSDR_v", "B_TSDR_q", "G_ACC_v", "G_ACC_q"],
+    "gating": ["C_GATE_vol", "C_GATE_vola"],
+    "shape": ["E_SHAPE_rec", "E_SHAPE_stale", "K_VALID_corr", "K_VALID_corrz"],
+    "geometry": ["F_BUCK_cap", "F_BUCK_liq", "H_XINT_v", "H_XINT_q"]
+  },
+  "axes": {
+    "W": [10, 60],
+    "Wg": [5, 10],
+    "G": ["industry", "subindustry"]
+  },
+  "settings_axes": {
+    "nanHandling": ["OFF"],
+    "neutralization": ["INDUSTRY", "SUBINDUSTRY"],
+    "decay": [0, 4]
+  },
+  "rationale": {
+    "market_to_book_ratio_prev_quarter": "上季市净率，低市净率代表净资产相对便宜（侦察 S0.73 PASS）",
+    "market_to_book_ratio_last_year": "上年市净率，年度锚噪声更低（侦察 S0.79 PASS）",
+    "avg_pct_change_estimate_next_year_earnings_7d": "明年盈利一致预期 7 日修正幅度，修正动量（侦察 S1.10 PASS）",
+    "count_analyst_upward_revision_year_revenue_7d": "年度营收上调分析师家数 7 日，营收端修正动量（侦察 S0.86 PASS）"
+  }
+}

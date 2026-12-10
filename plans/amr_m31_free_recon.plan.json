@@ -1,0 +1,50 @@
+{
+  "_note": "model31 自由字段侦察（2026-12-10）。用途：给 amr_idioms_w 宽口径 plan 提供已验证原子腿。所有字段均为 model31 数据集内、cov≈1.0、alphaCount=0、且不在 ACTIVE 字段池里（经验 126 集合差），所以天然与已提交 alpha 正交，SELF 风险低。",
+  "defaults": {
+    "region": "AMR",
+    "universe": "TOP600",
+    "delay": 1,
+    "neutralization": "INDUSTRY",
+    "truncation": 0.08,
+    "nanHandling": "OFF"
+  },
+  "atoms": {
+    "PBQ": "-1 * market_to_book_ratio_prev_quarter",
+    "PBY": "-1 * market_to_book_ratio_last_year",
+    "ROE4": "mdl31_roe_pct_t4q",
+    "ROEY": "mdl31_roe_pct_last_y",
+    "OPMQ": "mdl31_om_pct_last_qtr",
+    "ASTQ": "mdl31_ass_tvr_prior_qtr",
+    "ACCQ": "-1 * mdl31_acc_chg_1_qtr",
+    "FCFY": "-1 * mdl31_fcf_mm_last_y",
+    "DPSY": "mdl31_dps_last_qtr",
+    "BVSQ": "mdl31_bv_share_prior_qtr",
+    "BVPY": "book_value_per_share_last_year",
+    "LEVY": "-1 * leverage_ratio_prev_year",
+    "EQRQ": "mdl31_erq_re_rk_prior_qtr",
+    "AUTY": "asset_utilization_ratio_prev_year",
+    "GVA": "mdl31_gva",
+    "RETEQ": "return_on_equity_percent_last_year"
+  },
+  "skeletons": {
+    "R0": "rank(ts_backfill({A}, 60))"
+  },
+  "rationale": {
+    "market_to_book_ratio_prev_quarter": "上季市净率，低市净率=净资产相对便宜",
+    "market_to_book_ratio_last_year": "上年市净率，年度锚噪声更低",
+    "mdl31_roe_pct_t4q": "滚动四季 ROE 百分位，盈利能力质量",
+    "mdl31_roe_pct_last_y": "上年 ROE 百分位，长期盈利能力",
+    "mdl31_om_pct_last_qtr": "上季经营利润率百分位，成本转利润效率",
+    "mdl31_ass_tvr_prior_qtr": "上季资产周转率，资产使用效率",
+    "mdl31_acc_chg_1_qtr": "应计项目季度变化，应计上升预示盈余质量恶化（取负）",
+    "mdl31_fcf_mm_last_y": "上年自由现金流倍数，低倍数=现金流便宜（取负）",
+    "mdl31_dps_last_qtr": "上季每股股利，股东回报",
+    "mdl31_bv_share_prior_qtr": "上季每股账面价值，净资产支撑",
+    "book_value_per_share_last_year": "上年每股账面价值，净资产支撑与管理层保守程度",
+    "leverage_ratio_prev_year": "上年杠杆率，高杠杆风险溢价（取负）",
+    "mdl31_erq_re_rk_prior_qtr": "上季盈余质量区域排名，质量综合分",
+    "asset_utilization_ratio_prev_year": "上年资产利用率，营运效率",
+    "mdl31_gva": "总增加值口径规模指标，用于与比率腿做交叉",
+    "return_on_equity_percent_last_year": "上年 ROE 百分比，盈利质量另一口径"
+  }
+}

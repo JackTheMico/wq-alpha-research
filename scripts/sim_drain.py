@@ -141,7 +141,7 @@ def print_status(ledger_path: Path, days: int = 3) -> int:
 # --------------------------------------------------------------- 展开 / 缓存
 def overrides_from(defaults: dict[str, Any], quick: bool) -> dict[str, Any]:
     ov: dict[str, Any] = {}
-    for key in ("region", "universe", "delay", "neutralization", "truncation"):
+    for key in ("region", "universe", "delay", "neutralization", "truncation", "nanHandling"):
         if defaults.get(key) is not None:
             ov[key] = defaults[key]
     if quick:
@@ -224,6 +224,58 @@ def expand_cached(
         encoding="utf-8",
     )
     return variants
+
+
+def expand_variants_files(
+    vfiles: list[Path],
+    *,
+    overrides: dict[str, Any],
+    shard: str | None = None,
+) -> list[dict[str, Any]]:
+    """从**已经过滤好的变体文件**（`novelty_audit.py --write-filtered` 的产物）建池。
+
+    为什么需要这条通道：§14 的原创性闸门会砍掉换皮组（同一表达式只改权重/窗口），
+    如果排空器只能吃 plan，就只能眼睁睁地把 27% 的额度烧在重复结构上。
+    `--variants` 让「审计 → 过滤 → 排空」串成一条线，中间不需要手工搬运。
+
+    变体文件本身不带 `defaults`（region/universe/neutralization），所以必须与 `--plan`
+    搭配使用：plan 只负责 defaults / rationale / 门槛，变体池以文件为准。
+    """
+    items: list[tuple[str, dict[str, Any]]] = []
+    for vf in vfiles:
+        data = json.loads(vf.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise SystemExit(f"--variants 文件应为 {{name: spec}} 对象：{vf}")
+        for name, spec in data.items():
+            items.append((name, dict(spec)))
+    if not items:
+        raise SystemExit("--variants 文件里没有变体")
+    built = build_payloads(items, overrides)
+    pool: list[dict[str, Any]] = []
+    for (name, spec), (_, payload) in zip(items, built):
+        settings = {k: v for k, v in spec.items() if k != "expression"}
+        pool.append(
+            {
+                "name": name,
+                "expression": spec["expression"],
+                "settings": settings,
+                "hash": SimulationCache.hash_payload(payload),
+                # 名字里的骨架前缀（`骨架__瓦片_参数`）用来做族轮转，没有也能跑
+                "_skel": name.split("__")[0],
+                "_wrap": name.split("__")[1].split("_")[0] if "__" in name else "-",
+            }
+        )
+    if shard:
+        try:
+            idx_s, n_s = str(shard).split("/")
+            idx, n = int(idx_s), int(n_s)
+        except ValueError:
+            raise SystemExit("--shard 格式应为 i/n（如 1/2）")
+        if n < 1 or not (1 <= idx <= n):
+            raise SystemExit("--shard 参数越界：需 1 ≤ i ≤ n")
+        pool = pool[idx - 1 :: n]
+    pool.sort(key=lambda v: v["name"])
+    return interleave_by_bucket(pool, skel_order=None)
 
 
 def load_cache_hashes(path: Path) -> set[str]:
@@ -335,6 +387,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--plan", action="append", default=None,
                     help="plan JSON（可重复；按顺序消耗，前面的池子空了自动切下一个）")
     ap.add_argument("--plan-dir", default=None, help="目录下所有 *.plan.json 按名字顺序使用")
+    ap.add_argument("--variants", action="append", default=None,
+                    help="已过滤的变体文件（novelty_audit --write-filtered 的产物）。给它就"
+                         "不再从 plan 展开，plan 只提供 defaults / rationale / 门槛")
     ap.add_argument("--workdir", default=".", help="变体 / 结果 / 状态文件落地目录")
     ap.add_argument("--ledger", default=None, help="每日额度账本（默认 <workdir>/sim_ledger.jsonl）")
     ap.add_argument("--cache", default=str(SKILL_DIR / "simulation_cache.jsonl"),
@@ -355,6 +410,9 @@ def main(argv: list[str] | None = None) -> int:
                     help="覆盖默认的「固定打乱种子」，让今天先跑的变体与昨天不同")
     ap.add_argument("--allow-crowded", action="store_true", help="透传 simulate_batch 的拥挤度豁免")
     ap.add_argument("--allow-unknown-field", action="store_true")
+    ap.add_argument("--skip-static-check", action="store_true",
+                    help="透传 simulate_batch：跳过静态检查（ACTIVE 字段池冲突等）。"
+                         "只用于「只仿真不提交」的探索轮，产出必须重新验证")
     ap.add_argument("--max-complexity", type=float, default=8.0)
     ap.add_argument("--max-same-op", type=int, default=2)
     ap.add_argument("--dry-run", action="store_true", help="只展开+选批，不发仿真")
@@ -371,6 +429,15 @@ def main(argv: list[str] | None = None) -> int:
     plan_paths: list[Path] = [Path(p).expanduser().resolve() for p in (args.plan or [])]
     if args.plan_dir:
         plan_paths += sorted(Path(args.plan_dir).expanduser().resolve().glob("*.plan.json"))
+    vfiles: list[Path] | None = (
+        [Path(p).expanduser().resolve() for p in args.variants] if args.variants else None
+    )
+    if vfiles is not None:
+        missing_v = [str(p) for p in vfiles if not p.is_file()]
+        if missing_v:
+            ap.error(f"变体文件不存在：{missing_v}")
+        if not plan_paths:
+            ap.error("--variants 需要同时给 --plan：变体文件不带 defaults/rationale，得从 plan 里取")
     if not plan_paths:
         ap.error("需要 --plan 或 --plan-dir（否则没有变体可铺）")
     missing = [str(p) for p in plan_paths if not p.is_file()]
@@ -415,14 +482,18 @@ def main(argv: list[str] | None = None) -> int:
             plan_path = plan_paths[plan_i]
             plan = load_plan(plan_path)
             ov = overrides_from(plan.get("defaults") or {}, args.quick)
-            variants = expand_cached(
-                plan_path,
-                shard=args.shard,
-                overrides=ov,
-                cache_dir=workdir / ".expand_cache",
-                max_complexity=args.max_complexity,
-                max_same_op=args.max_same_op,
-            )
+            if vfiles is not None and plan_i == 0:
+                # 已过滤的变体文件（原创性审计产物）：不再展开 plan，直接吃这份池子
+                variants = expand_variants_files(vfiles, overrides=ov, shard=args.shard)
+            else:
+                variants = expand_cached(
+                    plan_path,
+                    shard=args.shard,
+                    overrides=ov,
+                    cache_dir=workdir / ".expand_cache",
+                    max_complexity=args.max_complexity,
+                    max_same_op=args.max_same_op,
+                )
             done = load_cache_hashes(cache_path) | launched_hashes
             fresh = [v for v in variants if v["hash"] not in done]
             if fresh:
@@ -516,10 +587,15 @@ def main(argv: list[str] | None = None) -> int:
             cmd += ["--neutralization", str(ov["neutralization"])]
         if ov.get("truncation") is not None:
             cmd += ["--truncation", str(ov["truncation"])]
+        if ov.get("nanHandling"):
+            # plan defaults 里的 nanHandling 过去被静默丢掉，一律走脚本默认的 ON
+            cmd += ["--nan-handling", str(ov["nanHandling"])]
         if args.allow_crowded:
             cmd.append("--allow-crowded")
         if args.allow_unknown_field:
             cmd.append("--allow-unknown-field")
+        if args.skip_static_check:
+            cmd.append("--skip-static-check")
 
         rc = subprocess.call(cmd)
         prev_remaining = remaining
