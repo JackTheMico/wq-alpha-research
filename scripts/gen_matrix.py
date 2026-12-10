@@ -30,7 +30,14 @@ plan 文件格式（JSON）
     "N1": "group_neutralize(rank(group_mean({CLV}, 1, industry) - {CLV}), country)",
     "N2": "group_neutralize(rank(ts_mean({CLV}, {W}) - {CLV}), country)"
   },
-  "axes":            {"W": [3, 5, 10]},
+  "wrappers": {
+    "W0": "{OUT}",
+    "W1": "ts_zscore({OUT}, {W2})",
+    "W2": "signed_power({OUT}, 0.5)",
+    "W3": "trade_when(ts_delta(volume, {W2}) > 0, {OUT}, -1)"
+  },
+  "families": {"trend": ["N0", "N2"], "neutral": ["N1"]},
+  "axes":            {"W": [3, 5, 10], "W2": [10, 20]},
   "settings_axes":   {"decay": [0, 5, 10], "neutralization": ["SUBINDUSTRY", "INDUSTRY"]},
   "rationale":       {"fnd17_atanbvps": "每股有形账面价值，衡量净资产低估程度"}
 }
@@ -42,9 +49,16 @@ plan 文件格式（JSON）
   「基本面 × 基本面」的无效交叉。典型写法：
   `"slot_pools": {"P": ["CLV", "OPN"], "F": ["ROA", "BVM"]}`
 * `blends` 生成 `"{wa} * {a} + {wb} * {b}"` 的混合腿，自动并入 `atoms`；
+* **`wrappers` 是后置变换层**（2026-12-10 新增，原创性的主要来源之一）：骨架算出的
+  表达式代入 `{OUT}` 再被外层算子重写一次。`{OUT}` 是保留字，不会与原子腿/轴冲突；
+  wrapper 里其余 `{}` 必须来自 `axes`。它把「同一骨架」变成 `ts_zscore(...)` /
+  `signed_power(...)` / `trade_when(...)` 等**结构上不同方言**的多个 alpha，
+  比换权重有效得多（换权重不改变结构指纹，换 wrapper 会改变）。
+* `families` 只影响**抽样配额与报告**：族内骨架会均匀轮转，避免整轮被一个骨架刷屏。
+  不写就按「一个骨架 = 一个族」处理。
 * `axes` 是**表达式内**的占位符（可写数字或字符串），会被字面替换；
 * `settings_axes` 是**仿真设置**，进 payload 的 `settings`，不参与字符串替换；
-* 所有占位符组合做全笛卡尔，再按 `--budget` 等距抽样。
+* 所有占位符组合做全笛卡尔，再按 `--budget` 抽样（默认 `--select diverse`，见下）。
 
 典型用法
 --------
@@ -57,11 +71,15 @@ plan 文件格式（JSON）
 
     # 3) 只看能展开多少条，不落盘
     python scripts/gen_matrix.py --plan plan.json --budget 800 --dry-run
+
+    # 4) 只看结构多样性（不落盘）：族占比 / 方言熵 / 两两相似度
+    python scripts/gen_matrix.py --plan plan.json --budget 800 --diversity-report
 """
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import sys
 from itertools import product
@@ -69,12 +87,17 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from expr_structure import Fingerprint, SymbolIndex, bit_similarity, shannon_entropy  # noqa: E402
 from stage_check import stage_gate  # noqa: E402
 
 SKILL_DIR = Path(__file__).resolve().parent.parent
 PLACEHOLDER = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
 DEFAULT_MAX_COMPLEXITY = 8.0
 DEFAULT_MAX_SAME_OP = 2
+
+# 后置变换层的保留占位符：骨架算出的表达式代入这里
+OUT_SLOT = "OUT"
+IDENTITY_WRAP = "W0"
 
 
 def _slug(value: Any) -> str:
@@ -131,12 +154,25 @@ def build_atoms(plan: dict) -> dict[str, str]:
 
 
 def expand(plan: dict) -> list[dict[str, Any]]:
-    """全笛卡尔展开，返回 [{name, expression, settings}]（未做闸门过滤）。"""
+    """全笛卡尔展开，返回 [{name, expression, settings, _skel, _wrap}]（未做闸门过滤）。
+
+    `_skel` / `_wrap` 是给抽样器用的结构标签，不会进 payload，也不会进变体文件。
+    """
     atoms = build_atoms(plan)
     axes: dict[str, list[Any]] = plan.get("axes") or {}
     settings_axes: dict[str, list[Any]] = plan.get("settings_axes") or {}
     # 占位符 → 允许使用的原子腿子集（未声明则该占位符用全部 atoms）
     slot_pools: dict[str, list[str]] = plan.get("slot_pools") or {}
+    wrappers: dict[str, str] = plan.get("wrappers") or {IDENTITY_WRAP: "{OUT}"}
+
+    # 校验 wrapper：只允许 {OUT} 与 axes 里的占位符
+    for wid, tpl in wrappers.items():
+        if not isinstance(tpl, str) or not tpl.strip():
+            raise SystemExit(f"wrappers[{wid}] 必须是非空字符串")
+        if "{OUT}" not in tpl and tpl.strip() != "{OUT}":
+            raise SystemExit(
+                f"wrappers[{wid}] 必须包含 {{OUT}}（骨架输出代入点），当前：{tpl!r}"
+            )
 
     setting_keys = list(settings_axes)
     setting_combos: list[dict[str, Any]] = (
@@ -147,7 +183,7 @@ def expand(plan: dict) -> list[dict[str, Any]]:
 
     out: list[dict[str, Any]] = []
     for skel_id, template in (plan.get("skeletons") or {}).items():
-        slots = sorted(set(PLACEHOLDER.findall(str(template))))
+        slots = sorted(set(PLACEHOLDER.findall(str(template))) - {OUT_SLOT})
         domains: list[list[tuple[str, Any]]] = []
         for slot in slots:
             if slot in slot_pools:
@@ -167,7 +203,7 @@ def expand(plan: dict) -> list[dict[str, Any]]:
                     f"骨架 {skel_id} 里的占位符 {{{slot}}} 在 atoms / axes 中都不存在"
                 )
         if not domains:
-            combos = [()]
+            combos: list[tuple] = [()]
         else:
             combos = list(product(*domains))
         for combo in combos:
@@ -177,17 +213,194 @@ def expand(plan: dict) -> list[dict[str, Any]]:
                 expr = expr.replace("{" + slot + "}", str(value))
                 labels.append(label)
             base = skel_id + ("__" + "_".join(labels) if labels else "")
-            for settings in setting_combos:
-                suffix = "_".join(f"{k[:2]}{_slug(v)}" for k, v in settings.items())
-                name = f"{base}_{suffix}" if suffix else base
-                out.append(
-                    {
-                        "name": name,
-                        "expression": expr,
-                        "settings": dict(settings),
-                    }
-                )
+            # ---- 后置变换层：同一骨架 × 不同方言 ----
+            for wrap_id, wrap_tpl in wrappers.items():
+                wrap_slots = [s for s in PLACEHOLDER.findall(wrap_tpl) if s != OUT_SLOT]
+                unknown = [s for s in wrap_slots if s not in axes]
+                if unknown:
+                    raise SystemExit(
+                        f"wrappers[{wrap_id}] 的占位符 {unknown} 不在 axes 里"
+                    )
+                wrap_domains = [[(_slug(v), v) for v in axes[s]] for s in wrap_slots]
+                wrap_combos = list(product(*wrap_domains)) if wrap_domains else [()]
+                for wcombo in wrap_combos:
+                    w_expr = wrap_tpl.replace("{" + OUT_SLOT + "}", expr)
+                    w_labels: list[str] = []
+                    for (label, value), slot in zip(wcombo, wrap_slots):
+                        w_expr = w_expr.replace("{" + slot + "}", str(value))
+                        w_labels.append(label)
+                    is_identity = w_expr == expr
+                    name = base
+                    if not is_identity:
+                        name = base + "__" + wrap_id
+                        if w_labels:
+                            name += "_" + "_".join(w_labels)
+                    for settings in setting_combos:
+                        suffix = "_".join(
+                            f"{k[:2]}{_slug(v)}" for k, v in settings.items()
+                        )
+                        out.append(
+                            {
+                                "name": f"{name}_{suffix}" if suffix else name,
+                                "expression": w_expr,
+                                "settings": dict(settings),
+                                "_skel": skel_id,
+                                "_wrap": "-" if is_identity else wrap_id,
+                            }
+                        )
     return out
+
+
+# ---------------------------------------------------------------------------
+# 抽样：多样性优先（2026-12-10 新增）
+# ---------------------------------------------------------------------------
+
+def _skel_order(plan: dict) -> list[str]:
+    return list((plan.get("skeletons") or {}).keys())
+
+
+def family_map(plan: dict) -> dict[str, str]:
+    """骨架 → 族。plan 没写 `families` 时，一个骨架就是一个族。"""
+    skels = _skel_order(plan)
+    fam_of = {s: s for s in skels}
+    for fam, members in (plan.get("families") or {}).items():
+        for s in members:
+            if s not in fam_of:
+                raise SystemExit(f"families[{fam}] 引用了不存在的骨架：{s}")
+            fam_of[s] = fam
+    return fam_of
+
+
+def _bucket_key(v: dict[str, Any]) -> tuple[str, str]:
+    """方言桶 = (骨架, 后置变换)。这两者决定结构，权重/窗口/decay 不算。"""
+    return (str(v.get("_skel", "")), str(v.get("_wrap", "-")))
+
+
+def _rr_groups(
+    items: list[dict[str, Any]],
+    keyfn,
+    order: list[Any] | None = None,
+) -> list[dict[str, Any]]:
+    """把 items 按 keyfn 分桶后轮转交错（桶内保持原顺序）。"""
+    groups: dict[Any, list[dict[str, Any]]] = {}
+    for v in items:
+        groups.setdefault(keyfn(v), []).append(v)
+    keys = list(groups)
+    if order:
+        rank = {k: i for i, k in enumerate(order)}
+        keys.sort(key=lambda k: (rank.get(k, 10**6), str(k)))
+    else:
+        keys.sort(key=str)
+    cursors = {k: 0 for k in keys}
+    out: list[dict[str, Any]] = []
+    remaining = sum(len(v) for v in groups.values())
+    while remaining:
+        progressed = False
+        for k in keys:
+            i = cursors[k]
+            if i < len(groups[k]):
+                out.append(groups[k][i])
+                cursors[k] = i + 1
+                remaining -= 1
+                progressed = True
+        if not progressed:
+            break
+    return out
+
+
+def interleave_by_bucket(
+    pool: list[dict[str, Any]],
+    *,
+    skel_order: list[str] | None = None,
+    rotate: int = 0,
+) -> list[dict[str, Any]]:
+    """两级轮转：先骨架之间轮转，再在同一骨架内对后置变换轮转。
+
+    为什么不是 shuffle，也不是单层轮转：随机洗牌下，一个 700 条的小轮很可能
+    全落在同一个骨架上，于是「今天的 700 条」实际上是同一个方言换参数——
+    这正是过去两周 SELF/PROD 相关性都压不下去的根因。
+    而按 (骨架, wrapper) 平铺轮转，40 条的小轮只够走完前 8 个骨架的 5 个 wrapper，
+    族反而覆盖不全。**两级轮转保证任意长度的前缀切片都先覆盖全部骨架。**
+    """
+    wraps = sorted({str(v.get("_wrap", "-")) for v in pool})
+    # 第一级：每个骨架内部，对 wrapper 轮转
+    by_skel: dict[str, list[dict[str, Any]]] = {}
+    for v in pool:
+        by_skel.setdefault(str(v.get("_skel", "")), []).append(v)
+    inner: list[dict[str, Any]] = []
+    for skel in sorted(by_skel):
+        inner.extend(_rr_groups(by_skel[skel], lambda x: str(x.get("_wrap", "-")), wraps))
+    # 第二级：骨架之间轮转（每个骨架现在被拆成"按 wrapper 交错的序列"，
+    # 但内部已交错过，外部再轮转就会把骨架切碎 —— 所以按骨架整块轮转）
+    if rotate and skel_order:
+        rot = [s for s in skel_order if s in by_skel]
+        r = rotate % max(1, len(rot))
+        skel_order = rot[r:] + rot[:r]
+    return _rr_groups(inner, lambda x: str(x.get("_skel", "")), skel_order)
+
+
+def _equitable_presample(
+    pool: list[dict[str, Any]], cap: int, *, skel_order: list[str] | None = None
+) -> list[dict[str, Any]]:
+    """每个桶最多贡献 cap/桶数 条（桶内等距抽样），保住覆盖再做贪心。"""
+    buckets: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for v in pool:
+        buckets.setdefault(_bucket_key(v), []).append(v)
+    if not buckets:
+        return []
+    per_bucket = max(1, cap // len(buckets))
+    sampled: list[dict[str, Any]] = []
+    for k in sorted(buckets):
+        sampled.extend(_stride_sample(buckets[k], per_bucket))
+    return interleave_by_bucket(sampled, skel_order=skel_order)
+
+
+def select_diverse(
+    pool: list[dict[str, Any]],
+    budget: int,
+    *,
+    skel_order: list[str] | None = None,
+    presample_factor: int = 4,
+) -> list[dict[str, Any]]:
+    """最远点贪心：每次挑「与已选集合结构最不相似」的那条。
+
+    目标函数是 max-min 结构距离，不是「最好看的那条」。理由：
+    铺量的产出要喂给同一批提交闸门，彼此相似的候选会成批撞 SELF_CORRELATION；
+    结构上分散的候选哪怕单条弱一点，也更有机会留下一条能提交的。
+    """
+    if budget <= 0 or budget >= len(pool):
+        return list(pool)
+    cap = max(budget * presample_factor, min(len(pool), 600))
+    cap = min(cap, 2500)  # 贪心是 O(budget × cap)，上限防止几万条 plan 卡住
+    cand = _equitable_presample(pool, cap, skel_order=skel_order)
+    if len(cand) <= budget:
+        return cand
+
+    idx = SymbolIndex()
+    bits = [idx.encode(Fingerprint.of(v["expression"])) for v in cand]
+    chosen = [0]
+    picked = {0}
+    best = [1.0] * len(cand)  # best[j] = 与已选集合的最小距离
+    for _ in range(budget - 1):
+        last = bits[chosen[-1]]
+        for j in range(len(cand)):
+            if j in picked:
+                continue
+            d = 1.0 - bit_similarity(last, bits[j])
+            if d < best[j]:
+                best[j] = d
+        pick = max(
+            (j for j in range(len(cand)) if j not in picked),
+            key=lambda j: best[j],
+            default=None,
+        )
+        if pick is None:
+            break
+        chosen.append(pick)
+        picked.add(pick)
+    out = [cand[i] for i in chosen]
+    return interleave_by_bucket(out, skel_order=skel_order)
+
 
 
 def filter_and_dedupe(
@@ -224,6 +437,91 @@ def to_variant_file(variants: list[dict[str, Any]]) -> dict[str, Any]:
     return payload
 
 
+def diversity_report(
+    variants: list[dict[str, Any]],
+    *,
+    plan: dict | None = None,
+    sample_pairs: int = 400,
+) -> dict[str, Any]:
+    """算这批候选的「结构多样性」并打印。
+
+    三个数决定这批候选值不值得烧额度：
+      * 方言熵（bit）      —— <2.0 说明整批是同一个方言换参数
+      * 平均两两相似度      —— >0.75 说明它们会互相撞 SELF_CORRELATION
+      * 最大族占比          —— >60% 说明抽样又滑回单一骨架了
+    """
+    if not variants:
+        return {}
+    fam_of = family_map(plan) if plan else {}
+    per_fam: dict[str, int] = {}
+    per_skel: dict[str, int] = {}
+    per_wrap: dict[str, int] = {}
+    labels: list[str] = []
+    fps: list[Fingerprint] = []
+    for v in variants:
+        skel = str(v.get("_skel", "?"))
+        wrap = str(v.get("_wrap", "-"))
+        fam = fam_of.get(skel, skel)
+        per_fam[fam] = per_fam.get(fam, 0) + 1
+        per_skel[skel] = per_skel.get(skel, 0) + 1
+        per_wrap[wrap] = per_wrap.get(wrap, 0) + 1
+        fp = Fingerprint.of(v["expression"])
+        fps.append(fp)
+        labels.append(fp.label())
+
+    n = len(fps)
+    ent = shannon_entropy(labels)
+    # 按确定步长取对，避免 O(n^2)
+    step = max(1, n // max(1, int(math.sqrt(sample_pairs))))
+    idx = SymbolIndex()
+    bits = [idx.encode(fp) for fp in fps]
+    sims: list[float] = []
+    for i in range(0, n, step):
+        for j in range(i + step, n, step):
+            sims.append(bit_similarity(bits[i], bits[j]))
+            if len(sims) >= sample_pairs:
+                break
+        if len(sims) >= sample_pairs:
+            break
+    sims.sort()
+    mean_sim = sum(sims) / len(sims) if sims else 0.0
+    p90 = sims[int(0.9 * (len(sims) - 1))] if sims else 0.0
+    max_fam_share = max(per_fam.values()) / n if per_fam else 0.0
+
+    print("\n=== 结构多样性报告 ===")
+    print(f"条数            : {n}")
+    print(f"方言熵          : {ent:.2f} bit   （<2.0 = 整批同一个方言换参数）")
+    print(f"平均两两相似度  : {mean_sim:.2f}     （>0.75 = 会互相撞 SELF_CORRELATION）")
+    print(f"P90 相似度      : {p90:.2f}")
+    print(f"最大族占比      : {max_fam_share:.0%}  （>60% = 抽样滑回单一骨架）")
+    print("\n按族:" + "  ".join(f"{k}={v}" for k, v in sorted(per_fam.items(), key=lambda x: -x[1])))
+    print("按后置变换:" + "  ".join(f"{k}={v}" for k, v in sorted(per_wrap.items(), key=lambda x: -x[1])))
+    top_skel = sorted(per_skel.items(), key=lambda x: -x[1])[:6]
+    print("按骨架(top6):" + "  ".join(f"{k}={v}" for k, v in top_skel))
+    rare = sorted(set(labels), key=labels.count)[:5]
+    print("最稀缺的结构标签:" + ", ".join(rare))
+
+    verdict = []
+    if ent < 2.0:
+        verdict.append("方言熵偏低 → 加 wrappers/换骨架，别再调权重")
+    if mean_sim > 0.75:
+        verdict.append("两两相似度过高 → 这批跑出来会成批撞 SELF_CORRELATION")
+    if max_fam_share > 0.6:
+        verdict.append("单一族占比过高 → 检查 families / 骨架数量")
+    print("\n结论：" + ("；".join(verdict) if verdict else "结构多样性合格，可以铺量。"))
+    return {
+        "n": n,
+        "entropy": round(ent, 3),
+        "mean_pairwise_similarity": round(mean_sim, 3),
+        "p90_similarity": round(p90, 3),
+        "max_family_share": round(max_fam_share, 3),
+        "families": per_fam,
+        "wrappers": per_wrap,
+        "skeletons": per_skel,
+        "ok": not verdict,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         description="把原子腿 × 骨架 × 参数轴展开成 simulate_batch 的变体文件"
@@ -233,7 +531,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--rationale-out", default=None,
                     help="field-rationale 输出路径（默认 <out 同名>.rationale.json）")
     ap.add_argument("--budget", type=int, default=0,
-                    help="本次最多输出多少条（0 = 全量）。超过时等距抽样，保住各轴覆盖")
+                    help="本次最多输出多少条（0 = 全量）。超过时按 --select 抽样")
+    ap.add_argument("--select", choices=["diverse", "balanced", "stride"], default="diverse",
+                    help="预算内怎么挑（默认 diverse）：\n"
+                         "  diverse  = 族轮转预采样 + 最远点贪心，结构最分散（推荐）\n"
+                         "  balanced = 仅族/骨架/wrapper 轮转，覆盖均匀但不做结构距离优化\n"
+                         "  stride   = 旧行为，等距抽样（会系统性偏向靠前的骨架）")
+    ap.add_argument("--diversity-report", action="store_true",
+                    help="打印结构多样性报告（方言熵 / 两两相似度 / 族占比）")
+    ap.add_argument("--diversity-json", default=None,
+                    help="把多样性报告写到该路径（便于跨会话比对）")
     ap.add_argument("--shard", default=None,
                     help="轮转切片 i/n（1 基）：只取第 i 片。多会话并行排空额度时用它切成"
                          "互不重叠的子集，避免两边跑到同样的变体、把额度重复烧在缓存命中上")
@@ -262,6 +569,7 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     total = len(kept)
+    skel_order = _skel_order(plan)
     pool = kept
     if args.sample_seed is not None:
         import random
@@ -280,7 +588,15 @@ def main(argv: list[str] | None = None) -> int:
         # 否则第 1 片会全是首个骨架、把多样性压掉。
         pool = pool[idx - 1 :: n]
 
-    chosen = _stride_sample(pool, args.budget) if args.budget else list(pool)
+    if args.budget:
+        if args.select == "stride":
+            chosen = _stride_sample(pool, args.budget)
+        elif args.select == "balanced":
+            chosen = interleave_by_bucket(pool, skel_order=skel_order)[: args.budget]
+        else:
+            chosen = select_diverse(pool, args.budget, skel_order=skel_order)
+    else:
+        chosen = list(pool)
 
     print("=== 变体矩阵 ===")
     print(f"plan           : {args.plan}")
@@ -291,12 +607,23 @@ def main(argv: list[str] | None = None) -> int:
     if args.shard:
         print(f"轮转切片       : {args.shard} → 本片 {len(pool)} 条")
     if args.budget and len(pool) > args.budget:
-        print(f"按预算抽样     : {args.budget}（等距，保住各轴覆盖）")
+        how = {"diverse": "多样性贪心（结构最分散）",
+               "balanced": "族/骨架轮转",
+               "stride": "等距"}[args.select]
+        print(f"按预算抽样     : {args.budget}（{how}）")
     print(f"本次输出       : {len(chosen)}")
 
     if total == 0:
         print("\n没有合法变体——先放宽 --max-complexity 或简化骨架。")
         return 1
+
+    report = None
+    if args.diversity_report or args.diversity_json:
+        report = diversity_report(chosen, plan=plan)
+        if args.diversity_json:
+            Path(args.diversity_json).write_text(
+                json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8"
+            )
 
     if args.dry_run:
         print("\n--- 前 5 条示例 ---")
@@ -304,6 +631,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  [{v['name']}] {v['expression']}")
             if v["settings"]:
                 print(f"      settings={v['settings']}")
+        if report is not None and not report.get("ok", True):
+            return 2
         return 0
 
     out_path = Path(args.out) if Path(args.out).is_absolute() else (Path.cwd() / args.out)
@@ -321,7 +650,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if not args.run:
         print(
-            "\n下一步：\n"
+            "\n下一步（先审计原创性，再烧额度）：\n"
+            f"  python scripts/novelty_audit.py --variants {out_path.name} --db alpha_db.json \\\n"
+            f"      --min-novelty 0.35 --write-filtered {out_path.stem}.novel.json\n"
             f"  python scripts/simulate_batch.py --file {out_path.name} \\\n"
             f"      --field-rationale-file {rat_path.name} --quick \\\n"
             f"      --concurrency {args.concurrency} --batch-size {args.batch_size} \\\n"

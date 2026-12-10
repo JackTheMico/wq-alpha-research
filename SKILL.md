@@ -133,6 +133,41 @@ python scripts/recommend_fields.py --region <region> --universe <universe>
 
 ---
 
+## ⚠️ 硬性声明 ⑤：铺量前必须过「原创性审计」，否则 5000 条 = 1 条（2026-12-10 新增）
+
+**额度不缺，缺的是结构上互不相同的候选。** 2026-12-10 复盘：
+`amr_m31_retboost` 的 14 个骨架、2772 条变体，**方言熵只有 0.3 bit、平均两两相似度 0.9+**。
+它们是同一个 alpha 的 2772 个参数点 —— 跑完 53 条"平台可提交"，去提交时
+`PROD_CORRELATION` 0.71–0.81 全拦（limit 0.7）。**能交的那条是掺了 10% PV 反转腿的，
+不是这 2772 条里的任何一条。**
+
+所以从今天起，**写 plan 之后、开跑之前**，两个零额度检查必须做：
+
+```bash
+# ① 结构多样性（族占比 / 方言熵 / 两两相似度）
+python scripts/gen_matrix.py --plan p.json --budget 1200 --dry-run --diversity-report \
+    --max-complexity 14 --max-same-op 4
+
+# ② 原创性（vs 跑过的所有表达式）
+python scripts/novelty_audit.py --variants v.json --min-novelty 0.35 \
+    --write-filtered v.novel.json --drop-reskin
+```
+
+硬门槛（**全绿才允许开跑**）：
+
+| 指标 | 门槛 | 不达标说明 |
+|---|---|---|
+| 方言熵 | ≥ 2.0 bit | 整批是同一方言换参数 |
+| 平均两两相似度 | ≤ 0.75 | 会成批撞 `SELF_CORRELATION` |
+| 最大族占比 | ≤ 40% | 抽样滑回单一骨架 |
+| novelty（vs 历史） | ≥ 0.35 | 在重复跑过的东西 |
+| 换皮组占比 | ≤ 30% | 权重/窗口轴开太多，结构没变 |
+
+**不达标的唯一正确修法**：加 `wrappers`（后置变换）、换**方言**（`references/idioms.md` 的 A–L）、
+加 `families`。**不是加窗口、不是调权重、不是换 decay** —— 那三样都不改变结构指纹。
+
+---
+
 ## 0. 路由表（先看这里）
 
 | 你要做什么 | 去哪 |
@@ -141,6 +176,9 @@ python scripts/recommend_fields.py --region <region> --universe <universe>
 | **把 5000 次/天的额度跑满（默认动作）** | `python scripts/sim_drain.py --plan plan.json --floor 100 --concurrency 8 --quick` → 本文件 §8.6 |
 | **看今天到底跑了多少 / 交利用率账** | `python scripts/sim_drain.py --status` → 本文件 §8.6.1 |
 | **写 plan（唯一的人工环节）** | `python scripts/gen_matrix.py --plan plan.json --dry-run` 先看展开规模 → 本文件 §8.6.4 |
+| **⚠️ 铺量前必做：原创性审计（零额度）** | `gen_matrix ... --diversity-report` + `novelty_audit.py --min-novelty 0.35` → 声明 ⑤ / §14 |
+| **想不出新结构了 / 全批都在换皮** | `references/idioms.md`（12 个结构方言 A–L）+ `scripts/expr_structure.py` 看指纹 → §14 |
+| **不确定某个算子能不能用** | `python scripts/op_probe.py --region AMR --universe TOP600 --idioms E,J,K`（缓存到 `references/op_availability.json`） |
 | **⚠️ 铺量前必做：判断原子腿有没有信号** | `python scripts/recon_legs.py --plan plan.json --out recon/`（48 条/8 腿，占额度 1%）→ 经验 121 |
 | **一次铺出几百条变体** | `python scripts/gen_matrix.py --plan plan.json --budget 0 --out v.json` → 本文件 §8.6.4 |
 | **批量跑仿真（并发 + 额度预算 + 增量落盘）** | `python scripts/simulate_batch.py --file v.json --concurrency 8 --target 700 --jsonl run.jsonl` |
@@ -859,12 +897,23 @@ python scripts/sim_drain.py --plan p.json --floor 100 --concurrency 8 \
    **且必须先通过单腿侦察（单腿 S ≥ 0.7，见经验 121）**——未验证的腿最多占 20%，
    只能与已验证腿混在同一 blend 里；`blends` / `slot_pools` 负责把「主线腿 + 正交腿」
    的权重组合自动展开（这是压 `PROD_CORRELATION` 的主力手段）。
-2. **骨架 6–20 个**，每个骨架至少跨一个 `ts_mean`/`ts_delta` 窗口轴 —— 窗口是最便宜的多样性来源。
-3. **`settings_axes` 只放 2 个轴**（`decay` + `neutralization`），再多就是浪费额度：
-   这两项对结果的影响远小于骨架与字段。**但价值/质量族不要加 neutralization=STATISTICAL**（会摧毁信号）。
-4. **`rationale` 必须覆盖所有非价量字段**，否则静态检查会把整批拦下。
-5. **复杂骨架要配 `--max-same-op`**：`rank(0.4*rank(a)+0.35*rank(b)+0.25*rank(c))` 有 4 个 `rank`，
-   默认上限 2 会把它当无意义嵌套拦掉。三层混合腿给 `--max-same-op 6 --max-complexity 14`。
+2. **骨架 6–20 个，但必须跨 ≥4 种方言（换算子，不是换窗口）。**
+   ⚠️ 2026-12-10 纠正：旧版这里写的是「每个骨架至少跨一个窗口轴 —— 窗口是最便宜的多样性来源」。
+   **这句话是错的。** 窗口、权重、decay、中性化**都不改变结构指纹**，
+   由此产生的候选彼此相似度 0.9+，是 `SELF`/`PROD` 双杀的直接原因。
+   多样性只来自两处：**换算子**（`rank`→`trade_when`/`ts_corr`/`ts_arg_max`/…）
+   与**换结构**（线性 blend → 残差/分组/门控/比值/二阶差分）。
+   方言词表见 `references/idioms.md`，一个 plan 至少取 4 个不同方言、3 个族。
+3. **用 `wrappers` 做机械放大**：同一个骨架代入 `{OUT}` 后被 `ts_zscore` / `signed_power` /
+   `trade_when` / `group_zscore` 各重写一次 —— 这是**唯一**能低成本的把 1 个骨架变成
+   4 种方言的办法。≥3 个 wrapper 起步，其中至少一个是门控或形状类。
+4. **`settings_axes` 只放 2 个轴**（`decay` + `neutralization`），再多就是浪费额度：
+   这两项对结果的影响远小于骨架与字段，**而且完全不改变结构**（只会抬高换皮组占比）。
+   价值/质量族不要加 `neutralization=STATISTICAL`（会摧毁信号）。
+5. **`rationale` 必须覆盖所有非价量字段**，否则静态检查会把整批拦下。
+6. **复杂骨架要配 `--max-same-op`**：`rank(0.4*rank(a)+0.35*rank(b)+0.25*rank(c))` 有 4 个 `rank`，
+   默认上限 2 会把它当无意义嵌套拦掉。三层混合腿给 `--max-same-op 6 --max-complexity 14`；
+   带 `trade_when` 的方言给 `--max-complexity 12` 以上（门控算子权重 2.0）。
 
 **先侦察再铺量**（只有在写不准 plan 时才需要这一步）：新族先用 `--round-cap 60` 跑一轮，
 确认这个族有 TO 与 S，再全轴铺量。反过来（直接铺 5000 条再看）只在你对这个族有先验时才可以。
@@ -872,8 +921,10 @@ python scripts/sim_drain.py --plan p.json --floor 100 --concurrency 8 \
 ### 8.6.5 池子跑空了怎么办 / 多会话并行
 
 - **池子跑空 = 立刻写下一份 plan，不是收工。** 换维度优先级：
-  ① 同数据集**换骨架**（`ts_delta` ↔ `ts_rank` ↔ `group_*`）；② 换**窗口/decay**；
-  ③ 换**原子腿子集**（`alphaCount ≤ 500` 的常规池）；④ 换**数据集**（仍是主题内单数据集）。
+  ① **换方言**（`references/idioms.md` 的 A–L，换算子/换结构，这是唯一能改变结构指纹的）；
+  ② 换**原子腿子集**（`alphaCount ≤ 500` 的常规池 / 换数据集但仍在主题内）；
+  ③ 同数据集加 **`wrappers`**（把现有骨架重写成新方言，成本最低）；
+  ④ 换**窗口/decay**（最弱，而且不改变结构，只在①②③都做过之后才有意义）。
 - **多会话并行**：两个会话各拿一片互不重叠的变体，吞吐直接翻倍：
   ```bash
   python scripts/sim_drain.py --plan p.json --shard 1/2   # 会话 A
@@ -1351,6 +1402,125 @@ CAP = bucket(rank(cap), range="0,1,0.1")
 | **「盯近两年 PnL 走势而非 IS 绝对值」**（VF 0.98 鼠鼠经验） | 无 | **新增原则 55**；IS 允许交 ≠ 值得交 |
 | **「混信号是强逻辑来源」**（基本面+情绪、新闻+PV） | §8.4 只谈"混腿降 prod corr" | **补充**：§8.4 扩展混信号为两个不同 dataset 二元操作符 |
 | **「一阶因子质量 ≈ 主题倍率提升」**（VF 0.5→0.91 血泪史） | 无 | **新增原则 57**：质量是长期复利，数量是短期救济 |
+
+---
+
+## 14. 原创性工程：让引擎产出「结构上真的不一样」的 alpha（2026-12-10 定稿）
+
+> 这一节解决的是**生成端**的问题。§8.6 解决「跑得够多」，本节解决「跑的东西不一样」。
+> 只有两端都成立，额度才不白烧。
+
+### 14.0 一句话
+
+**额度不缺，缺的是结构上互不相同的候选。**
+「原创性」在工程上不是一个形容词，是一个可测量的量：
+**结构指纹与历史语料的距离**（`scripts/expr_structure.py` / `scripts/novelty_audit.py`）。
+
+### 14.1 证据：旧方法产出的是同一个 alpha 的 N 个参数点
+
+把 `amr_m31_retboost.plan.json` 的 14 个骨架压成指纹，它们几乎完全相同：
+
+| 指纹分量 | 值 |
+|---|---|
+| 算子集合 | `{rank, ts_backfill}` ∪ `{ts_rank / ts_zscore / ts_delta}` |
+| 形状 | depth 3–4，无条件分支 |
+| 字段集合 | 3 个槽位，7 个原子腿里轮换 |
+
+结果（2026-12-10 实测）：
+
+| 指标 | 该 plan | 健康线 |
+|---|---|---|
+| 方言熵 | **0.3 bit** | ≥ 2.0 |
+| 平均两两相似度 | **0.9+** | ≤ 0.75 |
+| 跑完 2382 条后 | 53 条"平台可提交"，**提交时 PROD 0.71–0.81 全拦** | — |
+
+改权重（0.40/0.30/0.30 → 0.35/0.30/0.35）、改窗口（10→60）、改 decay（0→8）、
+改中性化（INDUSTRY→SECTOR）——**四个轴全试过，指纹一个字节都没变**。
+它们只是同一个赌注的四种下注量。
+
+⇒ **能改变指纹的只有两件事：换算子、换结构。**
+
+### 14.2 三层生成模型
+
+```
+atoms（原子腿，决定经济逻辑）           ← 侦察过，见经验 121
+  → skeletons（结构，决定方言）          ← 决定原创性
+    → wrappers（后置变换，决定方言再分叉） ← 2026-12-10 新增
+```
+
+`wrappers` 是这次升级的核心：骨架算出的表达式代入 `{OUT}`，被外层算子再重写一次。
+
+```json
+"wrappers": {
+  "W0": "{OUT}",
+  "W1": "group_zscore({OUT}, {G})",
+  "W2": "signed_power(rank({OUT}), 0.5)",
+  "W3": "trade_when(ts_delta(volume, 5) > 0, {OUT}, -1)"
+}
+```
+
+一个骨架 × 4 个 wrapper = **4 种方言**，成本是改 4 行 JSON。
+这比手写 4 个新骨架便宜一个数量级，也是把「1 个骨架 → 4 个族」的唯一廉价手段。
+
+### 14.3 方言配比（一个 plan 的结构预算）
+
+词表在 **`references/idioms.md`**（A–L 十二个方言，每个都给了模板、攻击目标、坑）。
+写 plan 时按这张表配：
+
+| 方言 | 每个 plan 至少 | 作用 |
+|---|---|---|
+| A `RES` 残差正交化 | 1 个骨架 | 直接减掉拥挤因子，压 PROD |
+| C `GATE` 条件门控 | 1 个骨架 | 改持仓时点，压 SELF/PROD 最强 |
+| E `SHAPE` 时序形状 | 1 个骨架 | 最冷门，原创度最高 |
+| D `SPRD` 比值/价差 | 1 个骨架 | 剔除共同因子 |
+| G `ACC` 二阶差分 | 1 个骨架 | 抬 TO（AMR 价值族 TO 只有 4.3%，首要问题） |
+| L `MIX` 混腿 | ≤ 30% 骨架 | 安全阀，**不是原创性来源** |
+
+参考实现：`plans/amr_idioms.plan.json`（18 骨架 / 5 族 / 5 wrapper，
+展开 11808 条合法变体，**方言熵 5.68 bit、平均两两相似度 0.36**）。
+
+### 14.4 两个零额度闸门（强制，见硬性声明 ⑤）
+
+```bash
+# ① 结构多样性
+python scripts/gen_matrix.py --plan p.json --budget 1200 --dry-run \
+    --diversity-report --diversity-json div.json --max-complexity 14 --max-same-op 4
+
+# ② 原创性（vs alpha_db + 昨天所有跑过的表达式）
+python scripts/novelty_audit.py --variants v.json --min-novelty 0.35 \
+    --drop-reskin --write-filtered v.novel.json
+```
+
+`novelty_audit.py` 报四个数，读法如下：
+
+| 数 | 含义 | 怎么用 |
+|---|---|---|
+| `novelty` | `1 − max(与历史的结构相似度)` | 均值 <0.2 = 换皮，别烧额度 |
+| `换皮组` | 归一化（数字抹成 `#`）后同一条的候选组 | >30% = 权重/窗口轴开太多 |
+| `本批新算子` | 历史里没出现过的算子 | 这才是原创性的硬证据 |
+| `同方言簇` | 相似度 ≥0.95 的组 | **只是提示**，同方言不同赌注可以各跑一条 |
+
+**`换皮组` 是本脚本最该看的数**：`rank(0.4*rank(a)+0.6*rank(b))` 与
+`rank(0.35*rank(a)+0.65*rank(b))` 归一化后完全相同 —— 这正是 `retboost` 那 2772 条的病根。
+
+### 14.5 三个反直觉的结论（都是实测来的）
+
+1. **窗口不是多样性来源。** 旧版 §8.6.4 写过「窗口是最便宜的多样性来源」，**这句是错的**，
+   已在原文标注纠正。窗口只改变指纹里的 shape 分量（权重 0.10），算子与字段完全不变。
+2. **novelty 高不代表能提交。** 它只说明"没试过"，不说明"有信号"。所以顺序是
+   `侦察（recon_legs）→ 原创审计 → 铺量 → 分诊 → 试提交`，不能省掉第一步。
+3. **同方言簇 ≠ 重复。** 指纹是方言级的（算子集合 + 字段集合 + 形状），看不到代数差异，
+   所以 `rank(a−b)` 与 `rank(b−a)` 会落进同一簇。那是两个方向相反的赌注，都值得跑。
+
+### 14.6 什么时候该承认「这个池子没新东西了」
+
+三条同时成立时，别再往同一族加变体，去换数据集或换方言：
+
+- `novelty` 均值 < 0.25，且 `本批新算子 = 0`（说明连新算子都用不上了）；
+- 连续两轮铺量的最好 Sharpe < 门槛 × 0.6；
+- `op_probe.py` 显示该 region 的高原创方言（E/J/K）**全部不可用**——
+  那就只剩 A/C/D/F/G 五种，此时应优先换数据集而不是继续压参数。
+
 
 
 70. **PROD_CORRELATION 是族级判定，低 alphaCount 不能当免死金牌：价值/估值/model 综合分族默认 prod ≈ 0.83**（2026-11-25 EUR 提交实测）：`xAlqRmAN`（`0.5*rank(-mdl77_qvm_eur_composite)+0.5*rank(anl39_atanbvps)`）全闸门 GO、主题 ×3.3、两字段 alphaCount **8 / 12**、本地日相关仅 **0.312**，提交 9 次 POST 即 403 `PROD_CORRELATION 0.8294/0.7`。⇒ 本地日相关是 SELF 的 proxy，**与 PROD 无关**；model 综合分/价值估值族在全局生产池已拥挤，与 USA FCF/EV（§8.4.7，prod 0.81–0.88）同源。选池时若信号族属价值估值类，提交前就应预期 prod ≈ 0.83，把「非价值正交腿 ≥35%」当作前置条件而不是可选项；否则 preflight GO 也会白耗一次提交窗口（虽不消耗额度）。见 ledger §31。
@@ -1838,3 +2008,55 @@ CAP = bucket(rank(cap), range="0,1,0.1")
     同一份变体文件重跑即恢复（缓存会命中已完成的那几条）。
     实测 `--concurrency 2` 时撞断连的概率明显高于 `--concurrency 1`，
     ⇒ 提交日/小批次（≤8 条）一律用 `--concurrency 1`，把稳定性放在吞吐前面。
+
+132. **★★★ 决定天花板的是「方言熵」，不是额度利用率——2772 条一个方言，等于 1 条（2026-12-10，纠偏）**
+    把 `amr_m31_retboost` 的 14 个骨架压成结构指纹（算子集合 + 字段集合 + 形状），
+    它们**几乎完全一致**：算子恒为 `{rank, ts_backfill}` ∪ `{ts_rank/ts_zscore/ts_delta}`。
+    据此算出的方言熵只有 **0.3 bit**、平均两两相似度 **0.9+**。
+    后果是完整的因果链，不是巧合：结构同源 → 日收益高度相关 → 彼此撞 `SELF_CORRELATION`，
+    且与市面上所有 rank-blend 价值 alpha 撞 `PROD_CORRELATION`（实测 0.71–0.81）。
+    而**改权重/改窗口/改 decay/改中性化这四个轴全试过，指纹一个字节都没变**。
+    ⇒ 从今天起，「多样性」的验收指标是 `gen_matrix --diversity-report` 的三个数
+    （方言熵 ≥2.0 bit、平均相似度 ≤0.75、最大族占比 ≤40%），而不是「今天跑了多少条」。
+    能改变指纹的只有两件事：**换算子、换结构**。词表见 `references/idioms.md`。
+
+133. **★★★ `wrappers` 后置变换层是「1 个骨架 → N 种方言」唯一的廉价手段（2026-12-10 新增能力）**
+    在 plan 里加一段 `"wrappers": {"W1": "group_zscore({OUT},{G})", "W3": "trade_when(...,{OUT},-1)"}`，
+    骨架算出的表达式代入 `{OUT}` 被外层重写。改 4 行 JSON 就把 1 个骨架变成 4 种方言，
+    而手写 4 个新骨架的认知成本高一个数量级。
+    实测 `plans/amr_idioms.plan.json`（18 骨架 × 5 wrapper × 方言）：
+    方言熵 **5.68 bit**、平均两两相似度 **0.36**、最大族占比 32%，
+    对照 `retboost` 的 0.3 bit / 0.9+。
+    坑：`{OUT}` 是保留占位符，wrapper 里其余 `{}` 必须来自 `axes`，否则 `gen_matrix` 直接报错；
+    叠 `trade_when` 后复杂度会破 8，必须 `--max-complexity 12~14 --max-same-op 4`。
+
+134. **★★ 每个 700 条的小轮都必须是「全方言切片」，否则随机洗牌会把它洗成单一方言（2026-12-10 修）**
+    `sim_drain.py` 原来对整池做 `random.shuffle` 再切前 N 条 —— 一个 700 条的轮次
+    很可能整轮落在同一两个骨架上，于是"今天跑了 700 条"实际上是 1 个 alpha 的 700 个参数点。
+    已改成**两级轮转**：先骨架之间轮转，再在同一骨架内对 wrapper 轮转，
+    保证**任意长度的前缀切片都先覆盖全部骨架**（实测 40 条的小轮即可覆盖 18 个骨架 / 5 个族）。
+    `--sample-seed` 仍然保留（显式要随机时用），但不再是默认。
+    ⇒ 判断「这一轮有没有意义」的标准是：轮次文件里骨架数 = plan 的骨架数。
+    可用 `python3 -c` 数轮次文件的 `name.split('__')[0]` 去重个数。
+
+135. **★★ `novelty_audit.py` 的「换皮组」才是真信号，「同方言簇」只是提示（2026-12-10）**
+    两件事容易被混为一谈：
+    * **换皮组** = 把表达式里的数字全抹成 `#` 后完全相同 → `rank(0.4*rank(a)+0.6*rank(b))`
+      与 `rank(0.35*rank(a)+0.65*rank(b))` 是同一件事。这是**该砍**的（占额度不产出信息）。
+    * **同方言簇** = 结构指纹相似度 ≥0.95 → `rank(a−b)` 与 `rank(b−a)` 会落进同一簇，
+      但它们是方向相反的两个赌注，**都值得跑**。
+    实测 `amr_idioms` 400 条：换皮组 41 组/110 条（27.5%，全部来自窗口与权重轴）、
+    同方言簇 76 组/217 条（正常，因为 wrapper 与骨架本就同方言）。
+    ⇒ 换皮组占比 >30% 时，正确动作是**砍掉权重轴、加方言**，不是继续铺量。
+    `--drop-reskin` 会把每组只留第一条，配合 `--write-filtered` 直接产出可跑的变体文件。
+
+136. **★★ 算子可用性随 region/universe/账号等级而变，旧探针结论不能跨场景复用（2026-12-10 立规）**
+    `references/empirical-log.md` 记着 2026-08-13 USA TOP3000 的一次逐条探针：
+    `regression_neut`/`group_normalize`/`ts_ir`/`ts_percentage`/`ts_entropy`/`group_median`
+    等一大批报 `unknown operator`；可是同一份仓库里 `ts_ir`、`group_median` 在别的日期
+    又被成功用过。⇒ 可用性是 `(region, universe, 账号等级, 平台版本)` 的函数，不是算子的属性。
+    规矩：**某 region 第一次用某个方言前，先 `python scripts/op_probe.py --region X --universe Y --idioms E,J,K`**
+    （每个算子 1 次额度 = 0.02% 日额度，30 个才 0.6%），结果缓存到
+    `references/op_availability.json`，之后所有 plan 直接查缓存（`--show` 零额度）。
+    这比"写了一整份 plan 结果整批 unknown operator、一条坏变体毒死 4–6 条批次"便宜三个数量级
+    （与经验 130 同源）。

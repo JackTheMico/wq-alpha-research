@@ -48,7 +48,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from gen_matrix import expand, filter_and_dedupe, load_plan  # noqa: E402
+from gen_matrix import expand, filter_and_dedupe, interleave_by_bucket, load_plan  # noqa: E402
 from simulate_batch import build_payloads  # noqa: E402
 from wq_api import CONSULTANT_THRESHOLDS, SimulationCache  # noqa: E402
 
@@ -170,6 +170,7 @@ def expand_cached(
             "overrides": overrides,
             "max_complexity": max_complexity,
             "max_same_op": max_same_op,
+            "v": 2,  # v2：缓存里多了 _skel/_wrap（按方言交错排序用），旧缓存作废
         },
         sort_keys=True,
     )
@@ -197,9 +198,12 @@ def expand_cached(
             raise SystemExit("--shard 参数越界：需 1 ≤ i ≤ n")
         pool = pool[idx - 1 :: n]
 
-    # 固定种子打乱：每轮从「打乱后的顺序」上顺次取，冷启动的骨架/字段不会永远排在最前
+    # 先在桶内打乱（同一个骨架/方言组里换顺序），再按 (骨架, wrapper) 轮转交错。
+    # 交错的目的是让**每一轮的切片**都覆盖全部方言——随机洗牌下，700 条的小轮
+    # 很可能整轮落在同一个骨架上，那 700 条其实是 1 个 alpha 的 700 个参数点。
     rnd = random.Random(zlib.crc32(f"{plan_path}|{shard}".encode()))
     rnd.shuffle(pool)
+    pool = interleave_by_bucket(pool, skel_order=list((plan.get("skeletons") or {}).keys()))
 
     items = [(v["name"], {"expression": v["expression"], **v["settings"]}) for v in pool]
     built = build_payloads(items, overrides)
@@ -209,6 +213,8 @@ def expand_cached(
             "expression": v["expression"],
             "settings": v["settings"],
             "hash": SimulationCache.hash_payload(p),
+            "_skel": v.get("_skel", ""),
+            "_wrap": v.get("_wrap", "-"),
         }
         for v, (_, p) in zip(pool, built)
     ]
@@ -422,6 +428,14 @@ def main(argv: list[str] | None = None) -> int:
             if fresh:
                 if args.sample_seed is not None:
                     random.Random(args.sample_seed + round_no).shuffle(fresh)
+                else:
+                    # 换一个轮转起点，让第 N 轮不再总是从同一个族开头（否则前几轮
+                    # 永远是那两三个骨架，后面的族要等额度快耗尽才轮到）
+                    fresh = interleave_by_bucket(
+                        fresh,
+                        skel_order=list((plan.get("skeletons") or {}).keys()),
+                        rotate=round_no,
+                    )
                 picked = (plan_path, plan, ov, fresh)
                 break
             print(f"[plan {plan_path.name}] 池子已空（{len(variants)} 条全部跑过），切下一个")

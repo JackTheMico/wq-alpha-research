@@ -1,0 +1,78 @@
+{
+  "_note": "AMR 方言混合轮（2026-12-10）。这是「原创性工程」的示范 plan：同一个已验证的原子腿池，被 9 种结构方言 + 4 个后置变换重新表达，而不是同一骨架换权重。对照 amr_m31_retboost（14 骨架 = 1 方言、方言熵 0.3 bit），本 plan 目标是方言熵 ≥2.0 bit、平均两两相似度 ≤0.75。骨架命名前缀即方言编号，见 references/idioms.md。",
+  "defaults": {
+    "region": "AMR",
+    "universe": "TOP600",
+    "delay": 1,
+    "neutralization": "INDUSTRY",
+    "truncation": 0.08,
+    "nanHandling": "OFF"
+  },
+  "atoms": {
+    "MS1": "-1 * market_to_sales_ratio_last_quarter",
+    "MS2": "-1 * mdl31_pricesales_prior_qtr",
+    "MS3": "-1 * mdl31_pricesales_prior_y",
+    "CF1": "cashflow_factor_score_change_1q",
+    "CF2": "mdl31_cf_chg_1_qtr",
+    "BV1": "book_value_per_share_prev_year",
+    "PB1": "-1 * market_to_book_ratio_prev_year"
+  },
+  "slot_pools": {
+    "MS": ["MS1", "MS2", "MS3"],
+    "CF": ["CF1", "CF2"],
+    "BV": ["BV1", "PB1"]
+  },
+  "skeletons": {
+    "A_RES_value": "rank(ts_backfill({BV},{W}) - (0.5*rank(ts_backfill({MS},{W})) + 0.5*rank(ts_backfill({CF},{W}))))",
+    "A_RES_qual": "rank(ts_backfill({CF},{W}) - (0.5*rank(ts_backfill({MS},{W})) + 0.5*rank(ts_backfill({BV},{W}))))",
+    "B_TSDR_z": "rank(ts_delta(ts_backfill({MS},{W}),{W}) / (ts_std_dev(ts_backfill({MS},{W}),{W}) + 0.001))",
+    "B_TSDR_cf": "rank(ts_delta(ts_backfill({CF},{W}),{W}) / (ts_std_dev(ts_backfill({CF},{W}),{W}) + 0.001))",
+    "C_GATE_vol": "trade_when(ts_delta(volume,{Wg}) > 0, rank(ts_backfill({MS},{W})), -1)",
+    "C_GATE_vola": "trade_when(ts_std_dev(returns,20) > ts_mean(ts_std_dev(returns,60),20), rank(ts_backfill({CF},{W})), -1)",
+    "D_SPRD_valqual": "rank(ts_backfill({MS},{W})) - rank(ts_backfill({CF},{W}))",
+    "D_SPRD_valbv": "rank(ts_backfill({MS},{W})) - rank(ts_backfill({BV},{W}))",
+    "E_SHAPE_recency": "-1 * ts_arg_max(ts_backfill({MS},{W}),{W}) + -1 * ts_arg_max(ts_backfill({CF},{W}),{W})",
+    "E_SHAPE_stale": "-1 * days_from_last_change(ts_backfill({CF},{W}))",
+    "F_BUCK_cap": "group_rank(ts_backfill({MS},{W}), bucket(rank(cap), range=\"0.1,1,0.1\"))",
+    "F_BUCK_liq": "group_zscore(ts_backfill({CF},{W}), bucket(rank(ts_mean(volume,20)), range=\"0.2,1,0.2\"))",
+    "G_ACC_cf": "rank(ts_delta(ts_delta(ts_backfill({CF},{W}),20),20))",
+    "G_ACC_ms": "rank(ts_mean(ts_backfill({MS},{W}),10) - ts_mean(ts_backfill({MS},{W}),120))",
+    "H_XINT_attn": "rank(ts_backfill({MS},{W})) * rank(ts_std_dev(returns,60))",
+    "H_XINT_qual": "rank(ts_backfill({CF},{W})) * rank(ts_mean(volume,20))",
+    "K_VALID_corr": "ts_corr(rank(ts_delta(ts_backfill({CF},{W}),{W})), returns, 60)",
+    "K_VALID_corrz": "ts_corr(rank(ts_backfill({MS},{W})), returns, 120)"
+  },
+  "wrappers": {
+    "W0": "{OUT}",
+    "W1": "group_zscore({OUT}, {G})",
+    "W2": "rank({OUT} - group_mean({OUT}, 1, {G}))",
+    "W3": "signed_power(rank({OUT}), 0.5)",
+    "W4": "winsorize(rank({OUT}), std=4)"
+  },
+  "families": {
+    "orthogonalize": ["A_RES_value", "A_RES_qual", "D_SPRD_valqual", "D_SPRD_valbv"],
+    "dynamics": ["B_TSDR_z", "B_TSDR_cf", "G_ACC_cf", "G_ACC_ms"],
+    "gating": ["C_GATE_vol", "C_GATE_vola"],
+    "shape": ["E_SHAPE_recency", "E_SHAPE_stale", "K_VALID_corr", "K_VALID_corrz"],
+    "geometry": ["F_BUCK_cap", "F_BUCK_liq", "H_XINT_attn", "H_XINT_qual"]
+  },
+  "axes": {
+    "W": [10, 20, 30, 60],
+    "Wg": [5, 10],
+    "G": ["industry", "subindustry", "sector"]
+  },
+  "settings_axes": {
+    "nanHandling": ["OFF"],
+    "neutralization": ["INDUSTRY", "SUBINDUSTRY"],
+    "decay": [0, 2, 4]
+  },
+  "rationale": {
+    "market_to_sales_ratio_last_quarter": "上季市销率，低市销率代表相对营收被低估（侦察 S1.61 主线腿）",
+    "mdl31_pricesales_prior_qtr": "上季市销率（model31 口径），与原始口径互为正交替代",
+    "mdl31_pricesales_prior_y": "上年市销率（model31 口径），年度锚噪声更低",
+    "cashflow_factor_score_change_1q": "季度现金流因子变化，现金创造力环比改善（侦察 S1.58 组主线腿）",
+    "mdl31_cf_chg_1_qtr": "上季现金流变化（model31 口径），最稳健的现金流腿",
+    "book_value_per_share_prev_year": "上年每股账面价值，净资产支撑（侦察 S1.58 组主线腿）",
+    "market_to_book_ratio_prev_year": "上年市净率，低市净率经典价值因子；与市销率部分共线"
+  }
+}
