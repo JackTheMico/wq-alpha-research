@@ -16,6 +16,36 @@
 
 ---
 
+## 2026-12-10 提交落地：`amr_bridge` 的候选全被 PROD 拦，救活的是「+10% PVR」
+
+今天从 `amr_bridge_m31_m26` 第 1 轮（640 条 QUICK）里挑出 **23 条 checks 全绿**的 alpha，
+去重后 FULL 复算 5 条，逐条试提交 —— **PROD_CORRELATION 全部在 0.706–0.795**（limit 0.7），一条都交不出去。
+再把 model26 estimate/surprise 族（S2.02/F1.82）和 SECTOR/SUBINDUSTRY/STATISTICAL 变体各试一遍，
+PROD 反而更高（0.79–0.81）。**唯一活下来的是给三腿价值复合掺了 10% 的价量反转腿**：
+
+```
+rank(0.30*rank(ts_backfill(-1*market_to_sales_ratio_last_quarter,10))
+   + 0.30*rank(ts_backfill(cashflow_factor_score_change_1q,10))
+   + 0.30*rank(ts_backfill(global_percentile_rank_score,10))
+   + 0.10*rank(-1*ts_delta(close,10)/close))
+```
+
+AMR / TOP600 / D1 / INDUSTRY / decay 0 / trunc 0.08 →
+**`Wj3V3pwx` ACTIVE（2026-12-10）**：S **2.09** / F **1.92** / TO 14.0% / Ret 11.8% / DD 8.0% /
+ladder 2.28(2.02) / SubU 1.34(1.11) / **SELF 0.6075、PROD 0.6855** / 主题 ×2.0 + ×1.4 /
+`POOL_ORTHOGONAL −2.29`。对照的纯三腿版 `kqvZJ7Kl`：S1.87 / F1.71 / PROD **0.7063**（差 0.006 就是交不出去）。
+
+**结论（已写进 SKILL 经验 128）**：
+1. 下一份 plan 的骨架里**必须留一个 PVR 槽**（`rank(-1*ts_delta(close,W)/close)`），
+   它是目前唯一被实测证明能同时抬 S、压 PROD 的腿；
+2. 调权重 / 换 backfill 窗口 / 换中性化 / 换 decay **都压不动 PROD**
+   （decay 2/4 还会把 ladder 打到 1.53–1.56 直接 FAIL）；
+3. QUICK 出来的 alpha 交不上去（400 `Cannot submit QUICK mode alphas`），
+   每条候选要交必须**去掉 `simulationMode` 再跑一次 FULL**（1 次额度）；
+4. 试提交用 `scripts/submit_try.py <id...>`：被 403 拦下不消耗每日 1 条额度，命中 ACTIVE 即停。
+
+---
+
 ## amr_m31_retboost —— 为什么这样设计（2026-12-10）
 
 承接 ledger §104 的三条优先级，并修正一个**昨天整轮跑错的口径**。

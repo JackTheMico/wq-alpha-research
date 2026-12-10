@@ -1761,3 +1761,80 @@ CAP = bucket(rank(cap), range="0,1,0.1")
     剩下的自由字段才是有价值的方向——它们**天然与现有 alpha 正交**。
     侦察结果：9 条里 4 条通过（`GPRS` S1.17 / `APCE7` 1.10 / `AUC14` 0.89 / `ARE7` 0.86），
     其中 `GPRS` 的 1.17 比 model31 任何单腿都高——**换族比调参更能抬天花板**。
+
+127. **★★★ `IS_LADDER_SHARPE` 是最紧的闸门：全样本 S1.9 也会因为它卡死（2026-12-10，640 条实测）**
+    QUICK 模式的平台检查只有 7 项（`LOW_SHARPE / LOW_FITNESS / LOW_TURNOVER / HIGH_TURNOVER /
+    CONCENTRATED_WEIGHT / LOW_SUB_UNIVERSE_SHARPE / IS_LADDER_SHARPE`），失败频次依次是
+    505 / 193 / — / — / — / 0 / **496**。
+    **头部候选全部以 0.01–0.03 之差卡在 ladder 上**：
+
+    | alpha | 全样本 S | F | ladder S | 门槛 |
+    |---|---:|---:|---:|---:|
+    | `vRZvNWZv` | 1.93 | 1.84 | **1.56** | 1.58 |
+    | `O0RxGGxR` | 1.95 | 1.79 | **1.55** | 1.58 |
+
+    ⇒ 分诊不能只看 S/F。**按 F 排序的前 N 名里，绝大多数是 ladder 不达标的高换手/高不稳定性候选**，
+    真正能提交的是「全绿 23 条」那一档（本轮最好 `omRgNnwk` S1.87/F1.71）。
+    排序时请直接看 `gate_pass` 列表（`sim_drain` 的 `submit_ok` 已含 checks），
+    不要自己拿 S/F 排——否则会把一批交不出去的 candidate 当成果汇报。
+
+    **ladder 与换手/权重的关系（可用于反推怎么修）**：把最强但换手最高的腿
+    （如 `global_percentile_rank_score`，TO 12%）权重从 0.30 压到 0.15–0.20，
+    全样本 S 会降 0.05–0.10，但 ladder 会回升，往往净效果更好。
+    换更平滑的同族腿（`count_analyst_upward_revision_next_year_earnings_14d`，TO 24% 但信号更平）也能达到同样目的。
+
+128. **★★★ 降 `PROD_CORRELATION` 唯一有效的手段是「掺一条 PV 反转腿」，不是调权重/换中性化（2026-12-10，13 条试提交实测）**
+    同一天把 13 条 **S≥1.58 / checks 全绿** 的 FULL alpha 拿到提交口，**12 条被 `PROD_CORRELATION` 拦下**，
+    实测值分布：**0.7063 – 0.8095**。逐项排除后结论明确：
+
+    | 试过的改法 | 结果 |
+    |---|---|
+    | 价值复合换权重（0.45/0.25/0.30、0.35/0.35/0.30） | S 1.86–1.89，PROD 仍在 0.70+ |
+    | 换 `ts_backfill` 窗口（5 / 10 / 20） | S 1.86，无差别 |
+    | 换 `neutralization`（SECTOR / SUBINDUSTRY / STATISTICAL / MARKET） | SECTOR 1.78、SUBIND 1.76（ladder 1.58 FAIL）、STAT 1.49、MARKET 1.23 |
+    | 换 `decay`（2 / 4） | **ladder 从 2.05 掉到 1.56–1.53，直接 FAIL** |
+    | 换族（model26 estimate/surprise 复合） | S 2.02 / F 1.82 最好，PROD **0.8095（更高）** |
+    | **掺 10% PV 反转腿** | **S 1.87→2.09、PROD 0.7063→0.6855 → ACTIVE** |
+
+    配方（今日唯一 ACTIVE `Wj3V3pwx`，dateSubm 2026-12-10）：
+    ```
+    rank(0.30*rank(ts_backfill(-1*market_to_sales_ratio_last_quarter,10))
+       + 0.30*rank(ts_backfill(cashflow_factor_score_change_1q,10))
+       + 0.30*rank(ts_backfill(global_percentile_rank_score,10))
+       + 0.10*rank(-1*ts_delta(close,10)/close))            # ← 这一腿是钥匙
+    ```
+    AMR/TOP600/D1, INDUSTRY, decay 0, trunc 0.08 → S **2.09** / F **1.92** / TO 14.0% / Ret 11.8% /
+    DD 8.0% / ladder 2.28(2.02) / SubU 1.34(1.11) / **SELF 0.6075、PROD 0.6855** /
+    主题 ×2.0 + ×1.4 / `POOL_ORTHOGONAL = −2.29`（极端正交）。
+    ⇒ 机理：纯基本面复合的持仓和全行业生产池高度同构；掺一条**高频正交**（10 日反转）会同时
+      **抬 S（分散化）** 和 **压 PROD（改变持仓结构）**，而这正是经验 103 说的"水平腿 + 动量腿配对"，
+      只是权重可以很小（10% 就够）。**判据：先加 10% 反转腿再谈调参。**
+
+129. **★★ `PROD_CORRELATION` 与本地 SELF 预筛**完全不相关**，别再拿 `local_self_corr.py` 的 est 当替身（2026-12-10）**
+    实测对照（同一批候选）：
+
+    | alpha | 本地 est | 平台 SELF | 平台 PROD | 结局 |
+    |---|---:|---:|---:|---|
+    | `akeE1xMW`/`LLEd5jk9` | **0.407** | — | **0.750** | 拦 |
+    | `omRgNnwk`/`kqvZJ7Kl` | **0.671** | — | **0.7063** | 拦（最接近） |
+    | `Wj3V3pwx` | 0.60 量级 | **0.6075** | **0.6855** | **ACTIVE** |
+
+    本地 est 最低的那条 PROD 反而最高（0.75）。原因是参照集不同：本地比的是**自己的 ACTIVE**，
+    平台 PROD 比的是**生产池**（远大于自己的池）。⇒ 本地预筛只能排 SELF；
+    **PROD 只能靠"试提交"探底**——好在被 403 判定书拦下**不消耗每日 1 条额度**（status 仍 `UNSUBMITTED`），
+    所以「造 5–10 条结构不同的候选，逐条试提交，读到 PROD 就换下一条」是合法且低成本的策略。
+    需要批量化时用新增的 `scripts/submit_try.py`（依次 POST，命中 ACTIVE 即停）。
+
+130. **★★ VECTOR/事件型字段不能用 `ts_backfill`，而且一个坏变体会毒死整批（2026-12-10）**
+    报错 `Operator ts_backfill does not support event inputs`。快照里 `type=VECTOR` 就是事件型
+    （如 `analyst16` 的 `anl16_actsurprise`），`type=MATRIX` 才能进 `ts_backfill`。
+    **代价不对称**：multi-simulation 一批 4–6 条，其中 1 条非法字段会让**整批**返回 ERROR/`n/a`，
+    看起来像"信号不行"，实际是配方写错。⇒ 拼 plan 前先 `ftype.py` 过一遍 `type`，
+    并把 VECTOR 字段改成裸 `rank(F)` 或干脆换 MATRIX 同义字段。
+
+131. **★ 多仿真批次撞 `ProxyError` 会整批 CANCELLED，`--concurrency 1` 明显更稳（2026-12-10）**
+    现象：日志里 `! 批次异常：ProxyError('Unable to connect to proxy', RemoteDisconnected(...))`，
+    随后该批 4–7 条结果全是 `n/a`，**额度照扣**。
+    同一份变体文件重跑即恢复（缓存会命中已完成的那几条）。
+    实测 `--concurrency 2` 时撞断连的概率明显高于 `--concurrency 1`，
+    ⇒ 提交日/小批次（≤8 条）一律用 `--concurrency 1`，把稳定性放在吞吐前面。
