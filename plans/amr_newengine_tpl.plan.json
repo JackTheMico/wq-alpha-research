@@ -1,0 +1,35 @@
+{
+  "_note": "2026-12-10 新引擎落地 plan：只用 amr_newengines3_recon 侦察 PASS 的冷门腿（alphaCount<=16），沿用唯一被验证的模板形态（每腿 rank(ts_backfill(f,10)) + 外层 rank + 10 日 PV 腿），靠换引擎而不是换权重来躲 SELF_CORRELATION。侦察结果出来后按 PASS 腿填槽位。",
+  "defaults": {
+    "region": "AMR",
+    "universe": "TOP600",
+    "delay": 1,
+    "neutralization": "INDUSTRY",
+    "truncation": 0.08,
+    "pasteurization": "ON",
+    "unitHandling": "VERIFY",
+    "nanHandling": "ON",
+    "language": "FASTEXPR",
+    "visualization": false,
+    "decay": 0
+  },
+  "slot_pools": {
+    "L1": ["AER1", "CRA2", "D28I", "A15C", "A10B"],
+    "L2": ["AFC", "AST", "AES", "D28D", "A15U", "A10C"],
+    "L3": ["AS21", "AIR2", "D28G", "A15P", "A10F", "A10S"]
+  },
+  "weights": [
+    [0.30, 0.30, 0.30, 0.10],
+    [0.35, 0.25, 0.30, 0.10],
+    [0.25, 0.35, 0.30, 0.10]
+  ],
+  "outer": ["rank", "group_zscore_industry"],
+  "pv": "-1*ts_delta(close,10)/close",
+  "rationale": {
+    "AER1": "分析师盈利预期修正的新引擎，与已提交的价量/ARM 排名信号来源不同",
+    "CRA2": "AI 信用风险评估，违约风险维度从未用于现有 ACTIVE alpha",
+    "D28I": "结构化模型行业内违约分位，信用维度与盈利修正正交",
+    "A15C": "行业组层面的预期修正广度，与个股层面的修正信号不同",
+    "A10B": "smart estimate 预测惊喜，预期差引擎与现有修正动量不同"
+  }
+}

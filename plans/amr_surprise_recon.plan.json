@@ -1,0 +1,56 @@
+{
+  "_note": "2026-12-10 第四轮侦察：第三轮只有 analyst10 的现金流预测惊喜 A10C 过线（S1.09/F0.67/TO7.3%），所以沿这条线索把 smart-estimate 预测惊喜家族按指标×期间×版本展开 16 条，再配 3 条分析师下调计数的反向口径。目的是找到第二条真正独立于已提交 alpha 的强腿。",
+  "defaults": {
+    "region": "AMR",
+    "universe": "TOP600",
+    "delay": 1,
+    "neutralization": "INDUSTRY",
+    "truncation": 0.08,
+    "nanHandling": "OFF"
+  },
+  "atoms": {
+    "CP1V2": "anl10_cpsfy1_pred_surps_v2_5038",
+    "CP2V0": "anl10_cpsfy2_pred_surps_v0_5036",
+    "CP2V1": "anl10_cpsfy2_pred_surps_v1_5014",
+    "CX1V0": "anl10_cpxfy1_pred_surps_v0_6051",
+    "CX1V1": "anl10_cpxfy1_pred_surps_v1_6072",
+    "BP1V1": "anl10_bpsfy1_pred_surps_v1_5573",
+    "EB1V0": "anl10_ebify1_pred_surps_v0_6185",
+    "EB1V2": "anl10_ebify1_pred_surps_v2_6195",
+    "EB2V2": "anl10_ebify2_pred_surps_v2_6192",
+    "ET1V0": "anl10_ebtfy1_pred_surps_v0_4886",
+    "ET1V2": "anl10_ebtfy1_pred_surps_v2_4912",
+    "GP1V0": "anl10_gpsfy1_pred_surps_v0_4963",
+    "GP1V2": "anl10_gpsfy1_pred_surps_v2_4977",
+    "DP1V0": "anl10_dpsfy1_pred_surps_v0_5244",
+    "FC1V0": "anl10_fcffy1_pred_surps_v0_5351",
+    "DNQ14": "-1*count_analyst_downward_revision_quarter_ebitda_14d",
+    "DNQ7": "-1*count_analyst_downward_revision_quarter_ebitda_7d",
+    "DNY7": "-1*count_analyst_downward_revision_year_ebitda_7d"
+  },
+  "skeletons": {
+    "RAW": "{A}",
+    "S5": "rank(ts_backfill({A}, 5))",
+    "S60": "rank(ts_backfill({A}, 60))"
+  },
+  "rationale": {
+    "anl10_cpsfy1_pred_surps_v2_5038": "每股现金流预测惊喜版本二，检验A10C稳健性",
+    "anl10_cpsfy2_pred_surps_v0_5036": "第二年每股现金流预测惊喜，长周期现金流预期差",
+    "anl10_cpsfy2_pred_surps_v1_5014": "第二年现金流惊喜版本一，跨年度预期差确认",
+    "anl10_cpxfy1_pred_surps_v0_6051": "资本支出预测惊喜，反映公司扩张计划的预期差",
+    "anl10_cpxfy1_pred_surps_v1_6072": "资本支出惊喜版本一，检验资本开支信号稳健性",
+    "anl10_bpsfy1_pred_surps_v1_5573": "每股净资产预测惊喜版本一，账面价值预期差",
+    "anl10_ebify1_pred_surps_v0_6185": "息税前利润预测惊喜，经营利润端的预期差",
+    "anl10_ebify1_pred_surps_v2_6195": "息税前利润惊喜版本二，检验盈利预期差稳健性",
+    "anl10_ebify2_pred_surps_v2_6192": "第二年息税前利润惊喜，跨越盈利周期的预期差",
+    "anl10_ebtfy1_pred_surps_v0_4886": "税前利润预测惊喜，税务前盈利能力的预期差",
+    "anl10_ebtfy1_pred_surps_v2_4912": "税前利润惊喜版本二，交叉验证盈利预期差",
+    "anl10_gpsfy1_pred_surps_v0_4963": "每股毛利预测惊喜，毛利率变化的预期差来源",
+    "anl10_gpsfy1_pred_surps_v2_4977": "每股毛利惊喜版本二，检验毛利预期差稳定性",
+    "anl10_dpsfy1_pred_surps_v0_5244": "每股股利预测惊喜，分红政策变化的预期差",
+    "anl10_fcffy1_pred_surps_v0_5351": "自由现金流预测惊喜，企业现金创造能力的预期差",
+    "count_analyst_downward_revision_quarter_ebitda_14d": "下调EBITDA预期的分析师家数取负，度量修正广度",
+    "count_analyst_downward_revision_quarter_ebitda_7d": "短期下调家数取负，与上调家数不完全对称",
+    "count_analyst_downward_revision_year_ebitda_7d": "年度下调家数取负，与已用的上调营收家数正交"
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "_note": "2026-12-10 第五轮侦察：找一条与 PB 不同源、但在小盘子里同样有效的价值腿。当前所有 AIR2 候选与 ZYgEqg11 本地相关 0.72~0.77，根因是 PB+ARM 共同骨架；因此尝试 SmartEstimate 盈利收益率、市销率/市净率变体、股息率与债务/EV 作为替代价值锚。",
+  "defaults": {
+    "region": "AMR",
+    "universe": "TOP600",
+    "delay": 1,
+    "neutralization": "INDUSTRY",
+    "truncation": 0.08,
+    "nanHandling": "OFF"
+  },
+  "atoms": {
+    "EY12": "earnings_to_price_yield_smartest_12m",
+    "EYNY": "earnings_to_price_yield_smartest_next_year",
+    "EY2": "earnings_to_price_yield_smartest_year2",
+    "MBCU": "-1*market_to_book_ratio_current",
+    "MBLQ": "-1*market_to_book_ratio_last_quarter",
+    "MBPY": "-1*market_to_book_ratio_prev_year",
+    "MSCU": "-1*market_to_sales_ratio_current",
+    "MSLY": "-1*market_to_sales_ratio_last_year",
+    "MSPY": "-1*market_to_sales_ratio_prev_year",
+    "DY1": "dividend_yield_projection",
+    "DY2": "dividend_yield_projection_2",
+    "DYT": "dividend_yield_trend",
+    "DEV": "-1*debt_to_enterprise_value_ratio_metric",
+    "PRS12": "-1*price_to_mean_revenue_ratio_12m",
+    "PRS2": "-1*price_to_smartest_estimate_ratio_next_year_revenue"
+  },
+  "skeletons": {
+    "RAW": "{A}",
+    "S5": "rank(ts_backfill({A}, 5))",
+    "S60": "rank(ts_backfill({A}, 60))"
+  },
+  "rationale": {
+    "earnings_to_price_yield_smartest_12m": "基于 SmartEstimate 的十二个月盈利收益率，与账面市值比不同源",
+    "earnings_to_price_yield_smartest_next_year": "基于 SmartEstimate 的下一年盈利收益率，前瞻估值口径",
+    "earnings_to_price_yield_smartest_year2": "基于 SmartEstimate 的第三年盈利收益率，长期估值锚",
+    "market_to_book_ratio_current": "当期市净率取负，与已用上年口径时点不同",
+    "market_to_book_ratio_last_quarter": "上季度市净率取负，数据披露时点更早",
+    "market_to_book_ratio_prev_year": "上财年市净率取负，更稳定的历史估值锚",
+    "market_to_sales_ratio_current": "当期市销率取负，与已占用的上季度口径不同",
+    "market_to_sales_ratio_last_year": "上年市销率取负，抗盈余波动的估值口径",
+    "market_to_sales_ratio_prev_year": "上财年市销率取负，长周期估值锚",
+    "dividend_yield_projection": "AI 预测股息率，股东回报维度的估值信号",
+    "dividend_yield_projection_2": "另一版本的预测股息率，交叉检验股息信号",
+    "dividend_yield_trend": "股息率变化趋势，反映公司分红政策的边际改善",
+    "debt_to_enterprise_value_ratio_metric": "债务占企业价值比取负，财务杠杆维度的安全边际",
+    "price_to_mean_revenue_ratio_12m": "一致预期市销率取负，分析师口径的估值锚",
+    "price_to_smartest_estimate_ratio_next_year_revenue": "SmartEstimate 市销率取负，质量加权估值口径"
+  }
+}

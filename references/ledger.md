@@ -5526,3 +5526,45 @@ checks: LOW_SHARPE / LOW_FITNESS / LOW_TURNOVER / HIGH_TURNOVER / CONCENTRATED_W
 所以明天的做法是：`submit_try.py 1YOpLZpk Wj3AdeVj xAVNQr3p LLEG6QL6 E5NGb6vG`
 （按"第三腿与 ZYgEqg11 差异最大"排序，ARMPREF → ARMR → ARMG → PBQ 版 → 同腿权重版），
 命中 ACTIVE 即停；全被 403 的话再动腿。
+
+
+### 7. 低相关候选挖掘：换价值腿把本地相关从 0.72 压到 0.54（2026-12-10 晚）
+
+**动机**：第 2 轮 9 条全绿候选与 `ZYgEqg11` 的本地相关全部 ≥0.72
+（用 `local_self_corr.py` 对 8 条 AMR ACTIVE：`ZYgEqg11 / Wj3V3pwx / QPOE7wqr /
+j2o1vXZe / 783XjYY8 / vRZz35PG / N1L6JKRX / Wj3wX3Zk` 逐条算日收益相关）。
+AIR2 新引擎替换修正腿只把相关从 ~1.0 压到 0.72，仍过不了 0.7 的提交门。
+
+**三轮新侦察（72 腿，216~144 条仿真）**：
+1. `amr_newengines3_recon`：24 腿中只有 `A10C`(S1.09) / `AFC`(0.71) / `AIR2`(0.71) PASS。
+   model28 违约风险 6 腿与 analyst15 行业聚合 6 腿全废。
+2. `amr_surprise_recon`：18 腿中只有 `GP1`(0.90) / `ET1`(0.72) PASS；
+   预测惊喜家族的 FCF/资本支出/下调家数全废。
+3. `amr_value_alt_recon`：15 腿中 8 条 PASS（`MSLY` 1.18 / `MSPY` 1.09 / `MBPY` 1.07 /
+   `EY2` 1.02 / `PRS2` 0.97 / `MSCU` 0.93 / `EY12` 0.88 / `PRS12` 0.84）；
+   股息率投影、债务/EV 全废。
+
+**四轮 FULL 验证**：
+| 轮次 | 条数 | 全绿 | 结论 |
+|---|---:|---:|---|
+| 模板第 3 轮（新引擎入槽） | 40 | 4 | AIR2 换修正腿，F1.44，但相关 0.72~0.77 |
+| 模板第 4 轮（5 新引擎交叉） | 92 | 0 | 头部 S1.81/F1.49，但 `LOW_SUB_UNIVERSE_SHARPE` 全挂 |
+| 低相关专轮（零 PB/零 ARM） | 60 | 0 | 最好 S1.60/F1.19，子区 0.67 vs 0.85；中性化/截断/decay 都救不回 |
+| 定点修复（中性化×截断×decay） | 48 | 0 | 截断三档**完全不影响指标**，确认是无效参数 |
+| **新价值轮** | **108** | **57** | **EY2/MSCU 替代 PB → est corr 最低 0.54** |
+
+**头部候选（全部 UNSUBMITTED，零 FAIL，`MATCHES_THEMES` PASS）**：
+
+| alpha_id | 组合 | S | F | TO | Ret | DD | DD/Ret | est corr |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| `LLEGZkke` | EY2+GP1+SMAUSA | **1.95** | **1.68** | 15.4% | 11.46% | 7.58% | 0.66 | 0.550 |
+| `A1eGvNNd` | EY2+ET1+SMAUSA | 1.80 | 1.54 | 15.0% | 11.00% | 9.55% | 0.87 | **0.540** |
+| `e7N3Qb9N` | EY2+ET1+SMAUSA (w30) | 1.79 | 1.50 | 15.0% | 10.53% | 8.81% | 0.84 | 0.549 |
+| `kqvPgZ8K` | MSCU+AIR2+SMAUSA | 1.81 | 1.59 | 13.9% | 10.75% | 7.08% | 0.66 | 0.578 |
+| `O0RG8xRv` | MSCU+AIR2+SMAUSA (w35) | 1.83 | 1.61 | 14.0% | 10.81% | 6.89% | 0.64 | 0.580 |
+
+完整清单与表达式：`references/candidates_2026-12-10_lowcorr.md`。
+
+**没有提交任何一条** —— 用户本轮只要求挖掘候选。
+`est corr` 是本地日收益相关的代理（平台≈本地+0.011），不等于平台 `PROD_CORRELATION`；
+403 被拦不消耗每日额度，所以下一轮按 est 升序试提交即可。
