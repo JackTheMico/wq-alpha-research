@@ -2493,3 +2493,30 @@ python scripts/novelty_audit.py --variants v.json --min-novelty 0.35 \
     结果 **0/20 错配**（对比经验 153 第一版的 18/19 错配）。
     ⇒ **以后所有 `run_many` 脚本必须内置这个回查**，不要靠 `zip(cands,results)`——
     模板见 `tmp/d1210b/full_spow.py` 中 `real = (brain.alpha(aid).get('regular') or {}).get('code')` 那段。
+
+
+155. **★★ 零额度正交挖掘：先榨历史候选池，再谈烧额度（2026-12-10）**：用户要求「尽可能少消耗积分」时，
+    正确顺序不是「少跑几条」，而是「先用 GET 把已有资产榨干」。具体：`simulation_cache.jsonl` 只有 expr→id
+    映射无指标，真正的指标散在各 `full_*.json`；合并去重得 110 条全绿，用 `pnl_series`（GET，**零仿真额度**）
+    算互相关矩阵。实测 41 条安全池（est<=0.56）里互相关 <0.60 的**只有 4 条正交**——
+    「110 条候选」实际只是 4 个独立赌注。⇒ 报给用户时应说正交数，不是候选数。方法见
+    `references/candidates_2026-12-10_ortho.md`，脚本思路见 `tmp/d1210b/offline_pool.py`。
+
+156. **批次传染 + AMR 算子可用性清单（2026-12-10，代价 0 额度但浪费一轮）**：
+    `run_many` 的多仿真批次里**只要 1 条算子 ERROR，整批 4 条一起 CANCELLED**（额度不扣，但白等）。
+    ⇒ 任何新算子进批量前，必须 `op_probe.py --only <op>` 单条确认。AMR/TOP600 实测：
+    ✅可用 `ts_arg_max` / `ts_arg_min` / `ts_regression` / `vector_neut` / `ts_av_diff` / `hump` /
+    `ts_decay_linear` / `ts_target_tvr_decay` / `ts_target_tvr_hump`；
+    ❌不可用（unknown operator）`ts_skewness` / `ts_kurtosis`(未定) / `clamp` / `ts_entropy` /
+    `regression_neut` / `group_normalize` / `hump_decay` / `jump_decay` / `ts_decay_exp_window` / `ts_target_tvr`。
+    注意 KNOWN_GOOD 内核本身返回 `WARNING`（reversion component）**但仍有 alpha_id，属正常**。
+    新方言 `ts_arg_max` 高点位置能出全绿（est0.487）但与老队列相关 0.75~0.89，进不了正交集——
+    **换方言 ≠ 降相关**，它只保证「没试过」，不保证「正交」。
+
+
+157. **★ 60d 高点位置是少数能过闸门的新内层（2026-12-10）**：在已验证三腿内核上把 PV 腿
+    `-1*ts_delta(close,10)/close` 换成 `rank(ts_arg_max(close,60))`，套 `signed_power(rank(inner),p)`：
+    p=12 拿到 FULL S1.92/F1.84/D-R0.39/**est0.384**，打破此前 0.389 地板。规律：est 随 p↑ 单调降。
+    对比：20d 高点位置全触发 IS_LADDER_SHARPE（太短）；ts_av_diff 价值腿 S<1.5；
+    ARM/惊喜权重重分配虽 S2.0 但 IS_LADDER_SHARPE FAIL。⇒ 换内层腿时优先试「时序位置类」而非
+    「权重重分配/残差类」，且窗口要够长（60d 行、20d 不行）。

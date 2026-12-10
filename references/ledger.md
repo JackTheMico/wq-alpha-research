@@ -5597,3 +5597,53 @@ AIR2 新引擎替换修正腿只把相关从 ~1.0 压到 0.72，仍过不了 0.7
 - 提交队列（est 升序）：kqvPG33z → 9q8pMwwr → zqgNG55E → pwxNG67x → kqvPGnng。
 
 **当日累计**：ACTIVE 2 条（Wj3V3pwx、ZYgEqg11）。今日提交额度已用，候选留待 13:00 重置后提交。
+
+
+### 9. 零额度正交挖掘 + 新方言极小验证（2026-12-10 深夜，额度 2907→2888，仅耗 19 次）
+
+**目标**：用户要求「尽可能少消耗积分继续挖掘」。做法 = 零额度离线分析为主 + 极小批量（15 条）验证为辅。
+
+**第一步：零额度候选池合并与正交队列（0 额度）**
+- 8 个 `full_*.json` 合并去重 → 110 条全绿候选；`pnl_series`（GET，不计费）算 41 条安全池（est<=0.56）互相关矩阵。
+- 关键发现：候选高度同源，互相关 <0.60 的**最多只有 4 条正交**（阈值 0.50 只剩 2 条）。
+- 4 条正交队列（已落 `references/candidates_2026-12-10_ortho.md`）：
+  `LLEG3OZL`(est0.389) / `9q8pmaLe`(0.442) / `LLEGKKe1`(0.533) / `E5NGzq90`(0.542)，两两相关 0.58。
+- 结构诊断：456 条历史全绿里 rank 456/456、ts_backfill 453、ts_delta 453；
+  `regression_neut/ts_zscore/ts_skewness/ts_delta2/ts_corr` 全为 0 —— 一个方言的参数点（§14.1）。
+
+**第二步：算子可用性探测（约 11 次，单条 GET+solve）**
+- 不可用（unknown operator）：`ts_skewness`、`clamp`、`ts_entropy`、`regression_neut`、`group_normalize`。
+- 可用：`ts_arg_max`、`ts_arg_min`、`ts_regression`、`vector_neut`、`ts_av_diff`。
+- **批次传染 bug**：8 条第一批里只要 1 条算子 ERROR，整批 4 条 CANCELLED（额度不扣但浪费并发）。
+  ⇒ 新算子必须先 `op_probe` 单条确认，再进批量。
+
+**第三步：新方言极小验证（8+7=15 条 FULL）**
+- 第 1 批 8 条：5 个不可用算子 → 全 CANCELLED（0 额度）。
+- 第 2 批 7 条（全用已确认 OK 的算子）：2 条全绿 —— `e7Nzrkxp`(E_argmax60, S1.62/F1.27/est0.487)、
+  `783jd711`(E_argmax20, S1.61/F1.17/est0.491)，均为 `ts_arg_max` 高点位置方言（首次引入）。
+  但两条彼此相关 0.960，与原队列多条 >0.6，**进不了正交队列**。
+- 负面：vector_neut 投影 PB/PS 全废（S1.11~1.18）；ts_av_diff 三腿 S1.31/ladder FAIL；ts_arg_min 子区 FAIL。
+
+**结论**：换方言能造出全绿候选，但 AMR/TOP600 的高原创方言普遍压不过价值族的 ladder/子区闸门；
+低相关的 4 条正交队列仍是本轮最有价值产出，且完全零额度。est corr 地板 0.389 未被打破。
+
+
+### 10. 新内层 + signed_power 综合挖掘（2026-12-10，省 WorkBuddy 积分模式）
+
+**目标**：用户澄清要省的是 WorkBuddy agent 积分（非仿真额度）。做法 = 单个自包含脚本一次跑完
+（生成→FULL→回查→相关→文档），工具调用降到最低。耗仿真约 15 次。
+
+**设计**：5 种新内层（V1/V2 argmax20/60 换 PV 腿、V3 avdiff 价值腿、V4 ARM 主导、V5 惊喜主导）
+× 3 档 signed_power(p=5/8/12) = 15 条。
+
+**结果**：3/15 全绿，全部来自 **V2_argmax60**（ts_arg_max(close,60) 高点位置替换 PV 腿）：
+- `9q8X7J71` p12 S1.92/F1.84/TO15.2%/D-R0.39/**est0.384**（打破此前 0.389 地板）
+- `j2ojr10o` p8 S1.95/F1.86/est0.422
+- `zqgkRwvo` p5 S1.96/F1.86/est0.459
+- est 随 p↑ 单调下降（0.459→0.422→0.384），再次验证 signed_power 是最强降相关杠杆。
+
+**负面**：V1_argmax20 三条全触发 IS_LADDER_SHARPE（20d 太短）；V3 avdiffL1 三条 S1.34~1.47
+LOW_SHARPE/LOW_FITNESS；V4 armheavy / V5 surpheavy 三条均 IS_LADDER_SHARPE FAIL。
+⇒ 只有「PV 腿换 60d 高点位置」这个内层改造同时过 ladder 与 fitness。
+
+**产出**：`references/candidates_2026-12-10_inner_spow.md`。
