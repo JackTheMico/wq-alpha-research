@@ -181,7 +181,8 @@ python scripts/novelty_audit.py --variants v.json --min-novelty 0.35 \
 | **不确定某个算子能不能用** | `python scripts/op_probe.py --region AMR --universe TOP600 --idioms E,J,K`（缓存到 `references/op_availability.json`） |
 | **⚠️ 铺量前必做：判断原子腿有没有信号** | `python scripts/recon_legs.py --plan plan.json --out recon/`（48 条/8 腿，占额度 1%）→ 经验 121 |
 | **手上已有一条 IS 全绿候选，要走完落地** | 经验 149（抄死模板 → FULL 24~48 条 → `submit_try.py`）；**别用 QUICK 判过线**（经验 147），先看 `DD/Ret < 1`（经验 148）|
-| **要给明天那条提交备候选（结构岔开以躲 `SELF_CORRELATION`）** | 经验 150（**只有权重档安全**；动 PV 窗口 → ladder 整族 FAIL，`group_rank(subindustry)` 当外层 → S 砍半）|
+| **要给明天那条提交备候选（结构岔开以躲 `SELF_CORRELATION`）** | 经验 150（权重档安全）、**153/154（首选 `signed_power(rank(inner),p)` 外层权重整形，p 2→4 同时降相关/降DD/升F）**；动 PV 窗口 → ladder 整族 FAIL，`group_rank(subindustry)` 当外层 → S 砍半 |
+| **⚠️ run_many 批量跑完要归因结果** | 经验 153 踩坑#1：**别用 `zip(cands,results)`**（并发乱序，实测 18/19 错配），必须用 `alpha_id` 回查 `regular.code`；模板见 `tmp/d1210b/full_spow.py` |
 | **一次铺出几百条变体** | `python scripts/gen_matrix.py --plan plan.json --budget 0 --out v.json` → 本文件 §8.6.4 |
 | **批量跑仿真（并发 + 额度预算 + 增量落盘）** | `python scripts/simulate_batch.py --file v.json --concurrency 8 --target 700 --jsonl run.jsonl` |
 | **在主题内挖 ATOM / 选骨架 / 压相关** | 本文件 §8.5 |
@@ -2396,3 +2397,86 @@ python scripts/novelty_audit.py --variants v.json --min-novelty 0.35 \
 
     完整候选清单与表达式：`references/candidates_2026-12-10_lowcorr.md`。
     **本地相关只是代理**（平台≈本地+0.011），真正的 `PROD_CORRELATION` 仍只能在提交时由平台判定。
+
+152. **「纯技术面形态与基本面正交」是伪命题：K线形态本质是反转族，与 PV 腿同源（2026-12-10，24 腿 ×3 骨架 ×2 decay）**
+    为降 `PROD_CORRELATION` 去扫了两个从未用过的数据集，验证「异源」假设：
+
+    | 数据集 | 腿数 | 结果 | 结论 |
+    |---|---|---|---|
+    | `model50` StarMine 国家中性化综合评分（修正/分歧/盈利质量/EV/FCF/成长/稳定性/下行风险/外部融资） | 10 | 全 S0.43~0.46、TO 恒 0.26 | **全废** —— 10 条分数几乎相同，说明这个数据集的字段在该口径下共线，没有独立信息 |
+    | `continuation_score`/`pattern_scores` K线形态相似度 | 14 | 最好 `CS_DSCH`（下降通道）S0.77 但 TO 37%；楔形/缺口 S0.53~0.58 但 TO 仅 4% | **不能当异源分散腿** |
+
+    关键在形态腿的**方向表**：看涨矩形 S−0.58、V 型底 S−0.45、向上缺口 S−0.18（全是负），
+    而下降通道 S+0.77、向下缺口 S+0.53（全是正）—— 也就是说**「越像看涨形态，未来收益越差；越像下跌形态，未来收益越好」**，
+    这正是**反转**的定义，和已用的 10 日 PV 反转腿（`rank(-1*ts_delta(close,10)/close)`）经济同源。
+    ⇒ **形态相似度不是新信息源，是反转的另一种度量。** 想找与基本面真正正交的腿，不要往图形/技术指标里找
+    （它们几乎都在度量动量或反转），要找**新的横截面信息源**（另类数据、不同的分析师口径、新的文本/情绪字段）。
+
+    **元规则**：`alphaCount=0` + 「数据集名字看起来冷门」≠ 异源。判异源要看**经济机制**是否不同，
+    而不是看数据集是不是新扫的。侦察时先看方向表（正号集中在哪类形态），一眼就能识别它属于哪个因子族。
+
+153. **★★★★★ 外层 `signed_power(rank(...),2)` 是免费增益：同一批腿 S1.80→2.07、F1.54→1.79（2026-12-10，24 条 FULL）**
+    固定三组已验证腿集（EY2/GP1/SMAUSA、EY2/ET1/SMAUSA、MSCU/AIR2/SMAUSA），只换**组合流形**，
+    8 种结构各 3 条 FULL，11/19 全绿。以下表格是**按平台真实表达式重新归因后**的结论
+    （第一版按 `zip(cands,results)` 归因全错，见下面的踩坑记录）：
+
+    | 结构 | 全绿 | 最好 | 判定 |
+    |---|---|---|---|
+    | **S6spow 外层 `signed_power(rank(...),2)`** | **3/3** | **S2.07 / F1.79 / TO15.6% / DD·Ret 0.48**（`pwxNaaO3` EY2_GP1） | **★ 最优**，比线性基准 S/F 各高 13%/16% |
+    | S7win 内层 `winsorize(std=3)` | 3/3 | S1.95 / F1.68（`QPOG00d5`） | 次优，与线性持平 |
+    | S4gzO 外层 `group_zscore(industry)` | 2/2 | S1.86 / F1.59（`wp3ao3j5` MSCU_AIR2） | **活的** —— 修正经验 150 的过度推广：只有 `group_rank(subindustry)` 会重排致死，`group_zscore(industry)` 只平移，可以用 |
+    | S0 线性基准 | 2/2 | S1.83 / F1.61 | 对照组（另 1 条被平台判重复，读数失真） |
+    | S3gzL 腿级行业 z-score | 1/2 | S1.72 / F1.52（`LLEGKKe1`） | 一般 |
+    | **S1geo 几何合成 `rank(power(a,.35)*…)`** | **0/2** | S1.49 / F1.18 | **死** |
+    | **S2sm5 内层 5 日平均** | **0/2** | S1.53 / F1.29，TO 掉到 7% | **死** |
+    | **S5hump `hump(x,hump=0.01)`** | **0/2** | S0.76 / F0.40，TO 1.3% | **死**（重复失真，见下） |
+
+    **机制**：`signed_power(x,2)` 作用在**外层 rank 之后的均匀分布**上，是一个凹/凸可调的权重重整形器——
+    它把截面分数拉向两端、加大头部与尾部的分离度，等价于**隐式提高高信念票的权重**，
+    而 DD·Ret 从 0.66 降到 0.48 说明它没有引入极端持仓。因为只改权重分布、不改信号来源，
+    **est 相关没有恶化**（S6spow 的 `LLEGKKe1` est 0.533，是当轮最低）。
+    ⇒ 这是**继权重档之后第二类安全的岔开维**：先扫权重档（经验 150），再扫外层权重整形
+    （`signed_power` / `winsorize`），最后才动腿。**几何合成（乘性）不适合这一类模板，别再用。**
+
+    **⚠️ 踩坑 #1：并发结果乱序导致表达式与 alpha_id 错配（严重，几乎酿成错误结论）。**
+    `BrainSession.run_many` 并发返回的结果顺序**与输入 `cands` 顺序不一致**。
+    本轮用 `zip(cands, results)` 配对，导致 19 条里 **18 条表达式被张冠李戴**，
+    第一版结论把 S6spow 的 S2.07 安给了 S1geo、把 S4gzO 判成"死"，全错。
+    ⇒ **判据：每次 `run_many` 之后，必须用返回的 `alpha_id` 回查 `GET /alphas/{id}` 的 `regular.code`，
+    与本地记录的表达式逐条比对**；不一致就以平台为准覆盖。参考 `tmp/d1210b/relabel.py`。
+    这条对**任何**经过 `run_many` 的批量结论都适用 —— 之前的轮次若走过该路径，结论都要复核。
+
+    **⚠️ 踩坑 #2：重复表达式返回失真读数。** 与已存在 alpha 完全相同的表达式，
+    平台返回 `status=WARNING/SIMULATING`、`TO 1.3%` 的占位结果，而不是重跑。
+    本轮 S5hump 的 S0.76、上一轮 S0 对照的 S0.76 都源于此。
+    ⇒ 判据：`TO < 0.02` 或 `status` 非 `UNSUBMITTED/SUCCESS` 的结果先怀疑重复/占位，别参与归因。
+
+154. **★★★★★ `signed_power(rank(inner),p)` 的指数 p 是降相关的连续杠杆：p 2→4 让 est 0.534→0.496、F 1.76→1.85（2026-12-10，20 条 FULL）**
+    沿经验 153 的最优结构扫指数 p∈{1.5,2,2.5,3,4} × 3 腿集 + PV 权重 + winsorize 叠加，
+    **20/20 全绿**，且规律单调：
+
+    | 结构 | S | F | TO | DD/Ret | est corr |
+    |---|---:|---:|---:|---:|---:|
+    | **`SP4__ET1` `signed_power(rank(...),4)`** | **2.08** | **1.85** | 16.1% | **0.38** | **0.496** ★ |
+    | `SP3__ET1` (p=3) | 2.07 | 1.83 | 15.6% | 0.41 | 0.515 |
+    | `SP4__GP1` (p=4) | 2.00 | 1.69 | 16.6% | 0.42 | 0.515 |
+    | `SP2.5__ET1` (p=2.5) | 2.04 | 1.80 | 15.3% | 0.47 | 0.525 |
+    | `SP2__ET1` (p=2) | 2.00 | 1.76 | 15.1% | 0.56 | 0.534 |
+    | `SP1.5__ET1` (p=1.5) | 1.93 | 1.68 | 15.0% | 0.69 | 0.540 |
+
+    **机制**：`signed_power(x,p)` 在 p>1 时是**凸函数**，把 rank 后的均匀分布往两端推，
+    p 越大越接近"只重仓头尾、不碰中间"。这同时做了两件好事：
+    ① **DD/Ret 单调下降**（0.69→0.38）—— 中间票本来就是噪声，剔掉它们减少了回撤；
+    ② **与 ACTIVE 的相关单调下降**（0.540→0.496）—— 别人都在做"温和加权"，
+    极端化权重后 PnL 形态自然岔开。⇒ **这是目前唯一一个同时抬 F、降 DD、降相关的免费杠杆。**
+    **p 的上限待探**（4 仍单调，可试 5/6/8），但注意 p 越大 TO 略升（16.6%）且可能触发
+    `CONCENTRATED_WEIGHT`，需在 p=6 附近设闸。
+
+    **排产更新**：`est corr` 首次跌破 0.5，`PROD_CORRELATION ≤0.7` 的余量从此充足。
+    候选清单 `references/candidates_2026-12-10_spow.md`，提交队列按 est 升序：
+    `kqvPG33z → 9q8pMwwr → zqgNG55E → pwxNG67x → kqvPGnng`。
+
+    **校验实践**：本轮在脚本里内置了「用 alpha_id 回查 `regular.code` 覆盖本地表达式」的钩子，
+    结果 **0/20 错配**（对比经验 153 第一版的 18/19 错配）。
+    ⇒ **以后所有 `run_many` 脚本必须内置这个回查**，不要靠 `zip(cands,results)`——
+    模板见 `tmp/d1210b/full_spow.py` 中 `real = (brain.alpha(aid).get('regular') or {}).get('code')` 那段。
