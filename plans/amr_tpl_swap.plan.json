@@ -1,0 +1,50 @@
+{
+  "_note": "AMR 模板换腿轮（2026-12-10 晚，产出 ZYgEqg11 → ACTIVE）。形态完全照抄账户里唯一全绿的 Wj3V3pwx（FULL S2.09/F1.92/DD7.99%）：每条腿都 rank(ts_backfill(f,10)) 压成 [0,1]，外层再 rank() 一次，权重 0.3/0.3/0.3/0.1，PV 反转腿固定 0.1。三个槽位换成本轮侦察出的空闲腿：价值{PBY,PBQ} × 变化/修正{CHG90,ARE7,APCE7} × 综合排名{ARMG,SMAUSA,ARMR,ARMPREF} = 24 条。24 条 FULL 里 8 条 IS 检查全绿（S1.81~2.02 / F1.19~1.37 / DD8.8~13.1%）。注意：本 plan 必须用 FULL 跑，QUICK 读数会把 S 抬高 34~38%（经验 147）。",
+  "defaults": {
+    "region": "AMR",
+    "universe": "TOP600",
+    "delay": 1,
+    "neutralization": "INDUSTRY",
+    "truncation": 0.08,
+    "nanHandling": "ON"
+  },
+  "atoms": {
+    "PBY": "-1 * market_to_book_ratio_last_year",
+    "PBQ": "-1 * market_to_book_ratio_prev_quarter",
+    "CHG90": "mdl26_arm_score_change_90",
+    "ARE7": "count_analyst_upward_revision_year_revenue_7d",
+    "APCE7": "avg_pct_change_estimate_next_year_earnings_7d",
+    "ARMG": "mdl26_arm_arm_global_rank",
+    "SMAUSA": "mdl26_sma_arm_country_rank",
+    "ARMR": "star_arm_region_rank_decimal",
+    "ARMPREF": "star_arm_pref_earnings_score"
+  },
+  "slot_pools": {
+    "L1": ["PBY", "PBQ"],
+    "L2": ["CHG90", "ARE7", "APCE7"],
+    "L3": ["ARMG", "SMAUSA", "ARMR", "ARMPREF"]
+  },
+  "skeletons": {
+    "TPL": "rank(0.3*rank(ts_backfill({L1},10)) + 0.3*rank(ts_backfill({L2},10)) + 0.3*rank(ts_backfill({L3},10)) + 0.1*rank(-1*ts_delta(close,10)/close))"
+  },
+  "families": {
+    "template_swap": ["TPL"]
+  },
+  "axes": {},
+  "settings_axes": {
+    "nanHandling": ["ON"],
+    "neutralization": ["INDUSTRY"],
+    "decay": [0]
+  },
+  "rationale": {
+    "market_to_book_ratio_last_year": "上年市净率，低市净率代表净资产相对便宜（侦察 S0.79 PASS）",
+    "market_to_book_ratio_prev_quarter": "上季市净率，季频价值锚（侦察 S0.73 PASS）",
+    "mdl26_arm_score_change_90": "ARM 综合分 90 日变化，中期质量修正动量（侦察 S0.71 PASS）",
+    "count_analyst_upward_revision_year_revenue_7d": "年度营收上调分析师家数 7 日，营收端修正动量（侦察 S0.86 PASS）",
+    "avg_pct_change_estimate_next_year_earnings_7d": "明年盈利一致预期 7 日修正幅度，修正动量（侦察 S1.10 PASS）",
+    "mdl26_arm_arm_global_rank": "ARM 综合分全球排名，跨市场分析师修正质量分位（侦察裸用 S1.13 PASS）",
+    "mdl26_sma_arm_country_rank": "SmartEstimate 国家内 ARM 排名，本地相对质量分位（侦察裸用 S1.22 F0.94 PASS，已落地 ZYgEqg11）",
+    "star_arm_region_rank_decimal": "StarMine ARM 区域百分位排名（小数版），全区域质量分位（侦察 S0.81 PASS）",
+    "star_arm_pref_earnings_score": "StarMine 优先盈利分，盈利质量偏好（侦察裸用 S0.87 PASS）"
+  }
+}

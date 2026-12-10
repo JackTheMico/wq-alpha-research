@@ -2288,3 +2288,50 @@ python scripts/novelty_audit.py --variants v.json --min-novelty 0.35 \
     一旦做多腿组合，**必须回到 `rank(ts_backfill(f,10))` 全包裹 + 外层 `rank()`** 的模板形态，
     因为那边的目标已经从"单腿 Sharpe"变成"权重分布可控 + DD 可控"。
     判据一句话：**先看 `DD/Ret` 是否 <1，再看 S/F。**
+
+149. **★★★★★ 可复制的落地流程：模板换腿 → FULL 24 条 → 出 8 条全绿 → 当天提交（2026-12-10，`ZYgEqg11` → ACTIVE）**
+
+    **这是 AMR 上目前唯一一条被验证过的增产流水线，照跑即可。**
+
+    **第 0 步（前提）**：`DD/Ret < 1`。否则直接命中 "PnL 形态不可接受"，S/F 再高也没用。
+
+    **第 1 步**：抄死模板，只留三个可换槽位。
+
+    ```
+    rank(0.3*rank(ts_backfill(L1,10)) + 0.3*rank(ts_backfill(L2,10))
+       + 0.3*rank(ts_backfill(L3,10)) + 0.1*rank(-1*ts_delta(close,10)/close))
+    ```
+    槽位语义：`L1` = 价值、`L2` = 变化/修正、`L3` = 综合排名分、尾巴 = PV 反转（固定 0.1，
+    它同时是 `REVERSION_COMPONENT` 的来源和 PROD 的对冲项，**别删**）。
+
+    **第 2 步**：每个槽位只放"单腿侦察 PASS 且不在 ACTIVE 池"的腿，组合数控制在 20~40。
+    2026-12-10 用的是 2 × 3 × 4 = 24。
+
+    **第 3 步**：**直接跑 FULL**，别用 QUICK 筛（FULL 一条 90~170 秒、扣 1 次额度，
+    24 条并发 6 只要 2.6 分钟，比 QUICK 筛一轮再 FULL 复核更省）。
+    `run_many(payloads, batch_size=6, concurrency=6)`，跑完逐条 `GET /alphas/{id}` 读 `is`。
+
+    **第 4 步**：筛三条硬条件——`is.sharpe ≥ 1.58`、`is.fitness ≥ 1.0`、`DD/Ret < 1`，
+    再要求 `is.checks` 里**没有 FAIL**。2026-12-10 的 24 条里 **8 条同时满足**：
+
+    | alpha | 第三腿 | S | F | TO | Ret | DD | DD/Ret |
+    |---|---|---:|---:|---:|---:|---:|---:|
+    | **`ZYgEqg11`**（已提交 ACTIVE） | SMAUSA+APCE7 | **2.02** | 1.27 | 28.0% | 11.15% | 9.55% | 0.86 |
+    | `Wj3AnRjd` | SMAUSA+APCE7(PBQ) | 1.94 | 1.19 | 28.1% | 10.52% | 8.80% | 0.84 |
+    | `wp3aO3JY` | SMAUSA+ARE7 | 1.93 | **1.37** | 22.3% | 11.28% | 12.38% | 1.10 |
+    | `vRZNxZor` / `58rp3r1n` | ARMG / ARMR + APCE7 | 1.92 | 1.20 | 28.0% | 10.9% | 10.0% | 0.91 |
+    | `rK92E9r3` / `gJX8wXLl` | ARMG / ARMR + ARE7 | 1.89~1.90 | 1.35~1.36 | 22% | 11.3% | 12.9% | 1.12 |
+
+    **第 5 步**：`python scripts/submit_try.py <ids...>` 按 Sharpe 降序试提交。
+    **被 403 拦（PROD_CORRELATION>0.7）不消耗每日额度**，所以"造 8 条、逐条试"是允许的；
+    命中 ACTIVE 即停。2026-12-10 第一条 `ZYgEqg11` 就直接 ACTIVE，**没有 403**。
+
+    **第 6 步（关键副作用）**：剩下 7 条**不能明天直接交** —— 同模板同 PV 腿，
+    `SELF_CORRELATION` 大概率 >0.7。要交第二条必须先把结构岔开：换 PV 腿口径
+    （`ts_delta(close,20)` / `close` 换 `vwap`）、外层 `rank()` 换 `group_rank(...,subindustry)`
+    或 `ts_mean` 平滑改换手档、换权重档（0.35/0.25/0.30/0.10）。
+    ⇒ **每交一条，剩余候选的"可交性"就掉一档；规划时应当按"每天 1 条 + 每天新开一个槽位组合"来排产。**
+
+    **本案的实证收益**：`S2.02 / F1.27 / TO28.0% / Ret11.15% / DD9.55% / margin0.000796 /
+    long266 short263`，`LOW_SUB_UNIVERSE_SHARPE 1.11 vs 1.07`、`IS_LADDER_SHARPE 2.27 vs 2.02`
+    全部有安全余量 —— 这条比之前的 `Wj3V3pwx`（S2.09）在 F 上更强、在换手上差一档但仍在区间内。

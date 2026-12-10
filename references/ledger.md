@@ -5429,3 +5429,74 @@ GPRS 权重越高，全样本 S 越高、ladder S 越低。
 
 
 
+
+
+---
+
+## 2026-12-10（晚）：新锚 `mdl26_sma_arm_country_rank` 落地 —— 提交成功 `ZYgEqg11`
+
+**当天这轮把「模型侧证据」补齐了，代价是推翻了前面两轮的结论。**
+
+### 1. 决定性的一步：先证明 QUICK 不可信
+
+同一表达式只改 `simulationMode`：
+
+| alpha | QUICK S/F | FULL S/F | FULL DD | FULL Ret |
+|---|---|---|---|---|
+| `leEW6Aax` | 1.59 / 1.31 | **1.18 / 0.96** | 20.3% | 8.24% |
+| `A1eGJXvW` | 1.60 / 1.26 | **1.16 / 0.90** | 19.2% | 7.59% |
+
+QUICK 把 S 抬高 34~38%。⇒ 之前 `amr_idioms_w`（424 结构）与 `amr_mixqv_sweep`（1344 settings）
+的"最好 S1.58 / F0.81"全部是 QUICK 读数，换算成 FULL 大约只有 S1.15 / F0.55。
+**这两份 plan 的结论不只是"封顶"，而是根本没接近过平台线。**
+
+### 2. 真瓶颈不是 S/F，是 `DD > Ret`
+
+账户里唯一全绿的 `Wj3V3pwx`（ACTIVE）当模板读：FULL S2.09 / F1.92 / **DD 7.99%** / Ret 11.78%
+→ `DD/Ret = 0.68`；而我们的 ARM 派生 `DD/Ret = 2.46`，直接命中 gate 的
+"Drawdown 20.02% > Returns 8.24%，PnL 形态不可接受"，并且连带 `CONCENTRATED_WEIGHT`
+从 0.5 到 0.99 全线 FAIL（裸腿量纲不受控 → 权重被极值主导）。
+
+### 3. 回模板形态 + 换三条自由腿 = 8 条全绿
+
+模板：`rank(0.3*rank(ts_backfill(L1,10)) + 0.3*rank(ts_backfill(L2,10))`
+`+ 0.3*rank(ts_backfill(L3,10)) + 0.1*rank(-1*ts_delta(close,10)/close))`
+
+槽位 × 候选腿：价值 `{PBY, PBQ}` × 变化 `{CHG90, ARE7, APCE7}` × 综合排名 `{ARMG, SMAUSA, ARMR, ARMPREF}`
+= 24 条 FULL，**8 条 IS 检查全绿**：
+
+| alpha | 第三腿 | S | F | TO | Ret | DD | DD/Ret |
+|---|---|---:|---:|---:|---:|---:|---:|
+| **`ZYgEqg11`** ★已提交 | SMAUSA + APCE7 | **2.02** | **1.27** | 28.0% | 11.15% | 9.55% | 0.86 |
+| `Wj3AnRjd` | SMAUSA + APCE7 (PBQ) | 1.94 | 1.19 | 28.1% | 10.52% | **8.80%** | 0.84 |
+| `wp3aO3JY` | SMAUSA + ARE7 | 1.93 | **1.37** | 22.3% | 11.28% | 12.38% | 1.10 |
+| `vRZNxZor` | ARMG + APCE7 | 1.92 | 1.20 | 27.9% | 10.97% | 9.97% | 0.91 |
+| `58rp3r1n` | ARMR + APCE7 | 1.92 | 1.20 | 28.0% | 10.87% | 10.30% | 0.95 |
+| `rK92E9r3` | ARMG + ARE7 | 1.90 | 1.36 | 22.1% | 11.36% | 12.73% | 1.12 |
+| `gJX8wXLl` | ARMR + ARE7 | 1.89 | 1.35 | 22.2% | 11.23% | 13.14% | 1.17 |
+| `2r9pQX06` | SMAUSA + ARE7 (PBQ) | 1.81 | 1.24 | 22.4% | 10.42% | 11.43% | 1.10 |
+
+### 4. 提交结果
+
+```
+ZYgEqg11  →  ACTIVE   （第一次试提交即通过，无 403）
+expr: rank(0.3*rank(ts_backfill(-1*market_to_book_ratio_last_year,10))
+          + 0.3*rank(ts_backfill(avg_pct_change_estimate_next_year_earnings_7d,10))
+          + 0.3*rank(ts_backfill(mdl26_sma_arm_country_rank,10))
+          + 0.1*rank(-1*ts_delta(close,10)/close))
+FULL: S2.02 F1.27 TO28.0% Ret11.15% DD9.55% margin0.000796 long266/short263
+checks: LOW_SHARPE / LOW_FITNESS / LOW_TURNOVER / HIGH_TURNOVER / CONCENTRATED_WEIGHT /
+        LOW_SUB_UNIVERSE_SHARPE(1.11 vs 1.07) / IS_LADDER_SHARPE(2.27 vs 2.02) / MATCHES_THEMES = PASS
+```
+
+**当日提交：1 条（`ZYgEqg11`）→ 累计 ACTIVE 2 条（`Wj3V3pwx`、`ZYgEqg11`）。**
+
+### 5. 剩下的 7 条怎么办
+
+它们与 `ZYgEqg11` 只有一两个槽位不同（同模板、同 PV 腿），**`SELF_CORRELATION` 大概率 >0.7**，
+明天直接交会撞墙。下一轮要交第二条，必须先把结构岔开：
+
+1. 换 PV 腿口径（`ts_delta(close,20)` / `ts_delta(close,5)` / `vwap` 类反转）；
+2. 把外层 `rank()` 换成 `group_rank(...,subindustry)` 或 `ts_mean` 平滑，改换手档位；
+3. 换一个完全不同的第二槽（例如把 APCE7/ARE7 换成 `count_analyst_downward_revision_*` 的反向使用）；
+4. 权重改成 0.35/0.25/0.30/0.10 之类，让 ladder 结构不同。
