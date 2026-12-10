@@ -180,6 +180,8 @@ python scripts/novelty_audit.py --variants v.json --min-novelty 0.35 \
 | **想不出新结构了 / 全批都在换皮** | `references/idioms.md`（12 个结构方言 A–L）+ `scripts/expr_structure.py` 看指纹 → §14 |
 | **不确定某个算子能不能用** | `python scripts/op_probe.py --region AMR --universe TOP600 --idioms E,J,K`（缓存到 `references/op_availability.json`） |
 | **⚠️ 铺量前必做：判断原子腿有没有信号** | `python scripts/recon_legs.py --plan plan.json --out recon/`（48 条/8 腿，占额度 1%）→ 经验 121 |
+| **手上已有一条 IS 全绿候选，要走完落地** | 经验 149（抄死模板 → FULL 24~48 条 → `submit_try.py`）；**别用 QUICK 判过线**（经验 147），先看 `DD/Ret < 1`（经验 148）|
+| **要给明天那条提交备候选（结构岔开以躲 `SELF_CORRELATION`）** | 经验 150（**只有权重档安全**；动 PV 窗口 → ladder 整族 FAIL，`group_rank(subindustry)` 当外层 → S 砍半）|
 | **一次铺出几百条变体** | `python scripts/gen_matrix.py --plan plan.json --budget 0 --out v.json` → 本文件 §8.6.4 |
 | **批量跑仿真（并发 + 额度预算 + 增量落盘）** | `python scripts/simulate_batch.py --file v.json --concurrency 8 --target 700 --jsonl run.jsonl` |
 | **在主题内挖 ATOM / 选骨架 / 压相关** | 本文件 §8.5 |
@@ -2335,3 +2337,31 @@ python scripts/novelty_audit.py --variants v.json --min-novelty 0.35 \
     **本案的实证收益**：`S2.02 / F1.27 / TO28.0% / Ret11.15% / DD9.55% / margin0.000796 /
     long266 short263`，`LOW_SUB_UNIVERSE_SHARPE 1.11 vs 1.07`、`IS_LADDER_SHARPE 2.27 vs 2.02`
     全部有安全余量 —— 这条比之前的 `Wj3V3pwx`（S2.09）在 F 上更强、在换手上差一档但仍在区间内。
+
+150. **★★★★ 「结构岔开」只有一维是安全的：换权重档能活，动 PV 窗口和动外层分组都会整族死（2026-12-10 晚，48 条 FULL）**
+
+    经验 149 第 6 步要求"交第二条前必须把结构岔开"，但没说**岔哪一维**。用同一模板
+    （`rank(0.3*rank(ts_backfill(L1,10)) + 0.3*(L2) + 0.3*(L3) + 0.1*PV)`）各开一族
+    48 条 FULL，结论是**三选一，只有一种活**：
+
+    | 结构改动 | 结果 | 最好成绩 |
+    |---|---|---|
+    | **权重换档 0.35/0.25/0.30/0.10**（`S3_w35`） | **5 条全绿** | `E5NGb6vG` **S1.97 · F1.31 · TO25.2% · Ret11.18% · DD9.18% · DD/Ret 0.82** |
+    | PV 腿换 `ts_delta(close,20)`（`S1_pvr20`） | **0 条全绿** | 最好 S1.77/F1.04，但 **`IS_LADDER_SHARPE` 整族 FAIL** |
+    | 外层换 `group_rank(...,subindustry)`（`S2_grp`） | **灾难性** | S 0.91~1.29 · F 0.37~0.72，`LOW_SHARPE + LOW_FITNESS + LOW_SUB + LADDER` 四项全挂 |
+
+    **两条机制，都可直接迁移到别的模板：**
+
+    1. **PV 反转腿的窗口是 10 天，不是可调参数。** 换 20 天后 Ret 几乎不动（10.4% → 10.1%）、
+       DD 也不动，但 ladder 整族 FAIL —— 因为 `IS_LADDER_SHARPE` 要求各子区间表现一致，
+       长窗口反转的入场时点在子区间之间漂移太大。⇒ **要改换手就改权重或改第二槽，别动这条腿的窗口。**
+    2. **`group_rank(...,subindustry)` 不能当外层。** 它把组合值在**子行业内重排**，
+       等于抹掉跨行业的相对强弱，而这个模板的信息主要就来自跨行业质量分位 —— S 直接砍半。
+       注意区分：`group_zscore(...,industry)` 当外层是**可以**的（`A1eGJXvW` FULL S1.16 验证过，
+       只是不够线），**`group_rank` 和 `group_zscore` 在这里不等价**，前者会重排、后者只平移。
+
+    ⇒ **元规则：岔开结构之前先问"这一维承载的是信息还是噪声"。**
+    权重/平滑档只改资金分配 → 信息不变，安全；
+    改窗口/改分组粒度改的是**信号来源本身** → 要么 ladder 崩、要么信息被抹掉。
+    所以排产的正确顺序是：**先扫权重档（安全但自相关降得少），再换第三槽腿（自相关降得多），
+    最后才考虑动 PV 腿（高风险）。**
