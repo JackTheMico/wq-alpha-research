@@ -1,0 +1,57 @@
+{
+  "_note": "AMR/model31 收益提升轮。承接 ledger §104：verified4 全部 3456 条跑完、53 条平台可提交、头部 S1.74/F1.52，但那次是 nanHandling=ON 跑的（技能 §8.6.4 明令禁止）。本轮固定 nanHandling=OFF，并把三条优先级编进矩阵：① W40_30_30 族权重细网格 + W 加密；② 提高收益而非压换手（TO 仅 4.3%，远低于 fitness 地板 12.5%，只能靠抬 Ret）；③ AU 槽整体剔除。",
+  "defaults": {
+    "region": "AMR",
+    "universe": "TOP600",
+    "delay": 1,
+    "neutralization": "INDUSTRY",
+    "truncation": 0.08,
+    "nanHandling": "OFF"
+  },
+  "atoms": {
+    "MS1": "-1 * market_to_sales_ratio_last_quarter",
+    "MS2": "-1 * mdl31_pricesales_prior_qtr",
+    "MS3": "-1 * mdl31_pricesales_prior_y",
+    "CF1": "cashflow_factor_score_change_1q",
+    "CF2": "mdl31_cf_chg_1_qtr",
+    "BV1": "book_value_per_share_prev_year",
+    "PB1": "-1 * market_to_book_ratio_prev_year"
+  },
+  "slot_pools": {
+    "MS": ["MS1", "MS2", "MS3"],
+    "CF": ["CF1", "CF2"],
+    "BV": ["BV1", "PB1"]
+  },
+  "skeletons": {
+    "L_403030": "rank(0.40*rank(ts_backfill({MS},{W})) + 0.30*rank(ts_backfill({CF},{W})) + 0.30*rank(ts_backfill({BV},{W})))",
+    "L_353035": "rank(0.35*rank(ts_backfill({MS},{W})) + 0.30*rank(ts_backfill({CF},{W})) + 0.35*rank(ts_backfill({BV},{W})))",
+    "L_452520": "rank(0.45*rank(ts_backfill({MS},{W})) + 0.25*rank(ts_backfill({CF},{W})) + 0.30*rank(ts_backfill({BV},{W})))",
+    "L_303040": "rank(0.30*rank(ts_backfill({MS},{W})) + 0.30*rank(ts_backfill({CF},{W})) + 0.40*rank(ts_backfill({BV},{W})))",
+    "Z_403030_250": "rank(0.40*rank(ts_zscore(ts_backfill({MS},{W}),250)) + 0.30*rank(ts_zscore(ts_backfill({CF},{W}),250)) + 0.30*rank(ts_zscore(ts_backfill({BV},{W}),250)))",
+    "Z_403030_60": "rank(0.40*rank(ts_zscore(ts_backfill({MS},{W}),60)) + 0.30*rank(ts_zscore(ts_backfill({CF},{W}),60)) + 0.30*rank(ts_zscore(ts_backfill({BV},{W}),60)))",
+    "R_403030_250": "rank(0.40*rank(ts_rank(ts_backfill({MS},{W}),250)) + 0.30*rank(ts_rank(ts_backfill({CF},{W}),250)) + 0.30*rank(ts_rank(ts_backfill({BV},{W}),250)))",
+    "R_403030_60": "rank(0.40*rank(ts_rank(ts_backfill({MS},{W}),60)) + 0.30*rank(ts_rank(ts_backfill({CF},{W}),60)) + 0.30*rank(ts_rank(ts_backfill({BV},{W}),60)))",
+    "D_403030_60": "rank(0.40*rank(ts_delta(ts_backfill({MS},{W}),60)) + 0.30*rank(ts_delta(ts_backfill({CF},{W}),60)) + 0.30*rank(ts_delta(ts_backfill({BV},{W}),60)))",
+    "D_403030_20": "rank(0.40*rank(ts_delta(ts_backfill({MS},{W}),20)) + 0.30*rank(ts_delta(ts_backfill({CF},{W}),20)) + 0.30*rank(ts_delta(ts_backfill({BV},{W}),20)))",
+    "LD_64_60": "rank(0.40*(0.60*rank(ts_backfill({MS},{W})) + 0.40*rank(ts_delta(ts_backfill({MS},{W}),60))) + 0.30*(0.60*rank(ts_backfill({CF},{W})) + 0.40*rank(ts_delta(ts_backfill({CF},{W}),60))) + 0.30*(0.60*rank(ts_backfill({BV},{W})) + 0.40*rank(ts_delta(ts_backfill({BV},{W}),60))))",
+    "LD_73_60": "rank(0.40*(0.70*rank(ts_backfill({MS},{W})) + 0.30*rank(ts_delta(ts_backfill({MS},{W}),60))) + 0.30*(0.70*rank(ts_backfill({CF},{W})) + 0.30*rank(ts_delta(ts_backfill({CF},{W}),60))) + 0.30*(0.70*rank(ts_backfill({BV},{W})) + 0.30*rank(ts_delta(ts_backfill({BV},{W}),60))))",
+    "P_MSBV": "rank(0.50*rank(ts_backfill({MS},{W})) + 0.50*rank(ts_backfill({BV},{W})))",
+    "P_CFBV": "rank(0.50*rank(ts_backfill({CF},{W})) + 0.50*rank(ts_backfill({BV},{W})))"
+  },
+  "axes": {
+    "W": [10, 15, 20, 30, 40, 60]
+  },
+  "settings_axes": {
+    "nanHandling": ["OFF"],
+    "truncation": [0.05, 0.08, 0.12, 0.15, 0.20]
+  },
+  "rationale": {
+    "market_to_sales_ratio_last_quarter": "上季市销率，低市销率代表相对营收被低估（侦察 S1.61 主线腿）",
+    "mdl31_pricesales_prior_qtr": "上季市销率（model31 口径），单腿侦察 S1.03，与原始口径互为正交替代",
+    "mdl31_pricesales_prior_y": "上年市销率（model31 口径），单腿侦察 S1.09，年度锚噪声更低",
+    "cashflow_factor_score_change_1q": "季度现金流因子变化，现金创造力环比改善（侦察 S1.58 组主线腿）",
+    "mdl31_cf_chg_1_qtr": "上季现金流变化（model31 口径），单腿侦察 S1.12，最稳健的现金流腿",
+    "book_value_per_share_prev_year": "上年每股账面价值，净资产支撑（侦察 S1.58 组主线腿）",
+    "market_to_book_ratio_prev_year": "上年市净率，低市净率经典价值因子；单腿 S1.07，与市销率部分共线故权重压到 0.30 以内"
+  }
+}
