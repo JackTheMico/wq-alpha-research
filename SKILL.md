@@ -2244,3 +2244,47 @@ python scripts/novelty_audit.py --variants v.json --min-novelty 0.35 \
 
     **混合比的边界**：ARM 权重 0.85/0.80/0.70/0.65 四档实测，0.80 最优；0.65 起 Ret 开始被价值腿
     的低换手拖平。⇒ 这是"锚腿主导 + 对冲腿点缀"的典型形态，锚腿权重别低于 0.6。
+
+147. **★★★★ `QUICK` 模式的 Sharpe 被系统性高估约 35%，用它判断"过线"是自欺（2026-12-10 实测对照）**
+
+    同一条表达式、同一套 settings，只改 `simulationMode`：
+
+    | alpha | 表达式 | QUICK S/F | **FULL S/F** | FULL TO | FULL Ret | FULL DD |
+    |---|---|---|---|---|---|---|
+    | `leEW6Aax` | `0.72*mdl26_arm_arm_global_rank + 0.18*rank(-PB_y) + 0.10*rank(ARE7)` | 1.59 / 1.31 | **1.18 / 0.96** | 12.3% | 8.24% | 20.3% |
+    | `A1eGJXvW` | 同上 + `group_zscore(...,industry)` | 1.60 / 1.26 | **1.16 / 0.90** | 12.5% | 7.59% | 19.2% |
+
+    ⇒ **QUICK 的 S 高 34~38%，F 高 35~45%。** 所以：
+
+    - `sim_drain` / `simulate_batch` 带 `--quick` 的排名**只能用来做相对比较**（哪族更好），
+      **不能用来判断"这条过了平台线"**。任何要提交的候选，必须 FULL 复算后重新读 `is.checks`。
+    - 历史结论要打折看：2026-12-10 之前所有 QUICK 轮的"最好 S 1.5x / F 1.0x"，
+      换算成 FULL 大约只有 S 1.1x / F 0.7x。
+    - 判定流程固定成三步：**QUICK 选族 → FULL 复算少数候选 → 读 `GET /alphas/{id}` 的 `is.checks`**。
+      FULL 一条 90~170 秒、扣 1 次额度，所以 QUICK 阶段的任务是把候选从上千条压到十几条。
+
+148. **★★★★ 真正的瓶颈是 `DD > Ret`（"PnL 形态不可接受"），而不是 S/F —— 基准是账户里那条 ACTIVE alpha**
+
+    账户里唯一全绿的那条 `Wj3V3pwx`（ACTIVE）可以当模板读：
+
+    ```
+    rank(0.3*rank(ts_backfill(-1*market_to_sales_ratio_last_quarter,10))
+       + 0.3*rank(ts_backfill(cashflow_factor_score_change_1q,10))
+       + 0.3*rank(ts_backfill(global_percentile_rank_score,10))
+       + 0.1*rank(-1*ts_delta(close,10)/close))
+    ```
+    FULL：**S 2.09 · F 1.92 · TO 14.0% · Ret 11.78% · DD 7.99% · margin 0.001684 · long234/short236**
+    → `LOW_SHARPE / LOW_FITNESS / CONCENTRATED_WEIGHT / LOW_SUB_UNIVERSE_SHARPE / IS_LADDER_SHARPE` **全 PASS**。
+
+    对照同批 ARM 派生的 `leEW6Aax`：S 1.18、**Ret 8.24% 但 DD 20.3%** → `DD/Ret = 2.46`，
+    而模板 `DD/Ret = 0.68`。这是两个量级的结构差异，根源是**组合值的分布**：
+
+    - 模板：**每一条腿都先 `rank(...)`/`rank(ts_backfill(...))` 压成 [0,1]，外层再 `rank()` 一次**
+      → 组合值呈均匀分布，个股权重均匀，DD 小、`CONCENTRATED_WEIGHT` 自然 PASS。
+    - 我们的 ARM 版：**锚腿裸用**（`0.72*字段`）→ 字段量纲不受控，个股权重被少数极值主导，
+      `CONCENTRATED_WEIGHT` 常年 0.5~0.99（limit 0.1），DD 翻 2.5 倍。
+
+    ⇒ **纠正经验 145 的适用范围**：`ts_backfill` 杀信号这件事只在"裸腿单腿 + QUICK"里成立；
+    一旦做多腿组合，**必须回到 `rank(ts_backfill(f,10))` 全包裹 + 外层 `rank()`** 的模板形态，
+    因为那边的目标已经从"单腿 Sharpe"变成"权重分布可控 + DD 可控"。
+    判据一句话：**先看 `DD/Ret` 是否 <1，再看 S/F。**
