@@ -2528,3 +2528,14 @@ python scripts/novelty_audit.py --variants v.json --min-novelty 0.35 \
     span(argmax-argmin)、multiscale(am60+am20)、amlo60(low 高点)、dual60、am60pv(保留 PV)。
     **失败**：am120(窗口>90 失效)、argmax(high/volume)、纯 argmin、armwt/surpwt 权重重分配(全 ladder FAIL)。
     规律：窗口 40~90 最佳，>120 失效；p 每档 +2 约降 est 0.015~0.02，p=14 是最优档（再高触发 ladder FAIL）。
+
+
+159. **★ 换价值/预测腿挖不出独立赌注，根因是 IS_LADDER_SHARPE（2026-12-11，35 条负面）**：
+    从 12003 AMR 字段筛出 3788 个未用过的价值/预测字段，选 9 个语义不同源字段
+    （tbv/fcf/cps/ebi/grm/roe/prr/chg3/chg1）替换内核的 L1 价值腿或 L2 预测腿。
+    结果：仅 2/35 全绿，对现有赌注相关 BET 0.617/0.633（仍>=0.6），独立赌注 0。
+    **关键诊断**：A组换价值腿全军覆没（S1.0~1.3, LOW_SHARPE）——
+    `earnings_to_price_yield_smartest_year2` 是不可替代核心；B组换预测腿 S 保住 1.7~1.9
+    但 30/35 挂在 IS_LADDER_SHARPE。⇒ 相关锁定的真正瓶颈是全时段稳健闸门，不是字段同源。
+    结论：想增加独立赌注数量，继续换字段是死路；应换**引擎腿 L3**（ARM 之外）或整个骨架，
+    且新结构必须能过 IS_LADDER_SHARPE（历史只有 ARM 引擎+位置腿骨架稳定过闸）。

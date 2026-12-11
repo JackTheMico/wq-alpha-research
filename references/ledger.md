@@ -5664,3 +5664,24 @@ F 最高 2.01（`P0x772KJ` span_p8）。est 前 10 全部 <=0.394。
 **规律确认**：est 随 p↑ 单调降（p8~0.42 → p10~0.40 → p12~0.384 → p14~0.370），signed_power 指数仍是最强降相关杠杆。
 
 **产出**：`references/candidates_2026-12-10_batch2.md`（28 条全绿明细+表达式）。额度 2884→2825（耗 59 次）。
+
+
+### 12. 批量3：换价值/预测字段挖独立赌注（2026-12-11，35 条 FULL，失败）
+
+**目标**：打破 BET(对现有独立赌注相关)>=0.6 的锁定，寻找真正正交的新赌注。
+本地从 fields_amr_top600_delay1.json（12003 字段）筛出 3788 个未用过的价值/预测字段
+（coverage=1.00/userCount=0），精选 9 个语义不同源字段：tbv/fcf/cps/ebi/grm/roe/prr/chg3/chg1。
+设计：保留 ARM 引擎+位置第4腿+p12，A组换价值腿L1 / B组换预测腿L2 / C组双换，各测正负向。
+
+**结果**：35 条有效仿真，仅 2 条全绿（B_swapL2_grm_neg S1.80/F1.58 BET0.617；
+B_swapL2_roe_neg S1.68/F1.37 BET0.633），**独立赌注 0 条**。est 地板未被打破。
+
+**失败模式（关键诊断）**：
+- A组（换价值腿）全军覆没：S≈1.0~1.3，LOW_SHARPE+LOW_FITNESS。
+  ⇒ `earnings_to_price_yield_smartest_year2` 是不可替代的核心 Alpha 源。
+- B组（换预测腿）S 保住 1.68~1.86，但 30 条 FAIL 在 IS_LADDER_SHARPE（全时段稳健闸门）。
+- FAIL 分布：IS_LADDER_SHARPE 30、LOW_SHARPE 24、LOW_FITNESS 24、LOW_SUB_UNIVERSE_SHARPE 5。
+
+**结论**：相关锁定不在字段而在 IS_LADDER_SHARPE 这道闸——它要求全季稳健，结构微调普遍挂 ladder。
+换价值/预测腿无法产生独立赌注。产出 `references/candidates_2026-12-11_fields.md`（负面结论）。
+额度 2825→2784（耗 41 次）。
