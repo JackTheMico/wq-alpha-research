@@ -17,3 +17,15 @@
 ## 全绿表达式
 
 无全绿。
+
+## 重要更正（零额度回查后）
+
+本轮精扫的 h0.03~0.10 因**重复表达式**全部返回相同占位读数(S0.86/F0.48/TO0.006)，数据无效。
+真正的有效结果来自上一批 `usa_tvr_raw.json`，经 GET /alphas/{id} 回查确认（表达式实为 ts_target_tvr_decay）：
+
+- **`gJXbmVjv`** (target_tvr=0.2): S1.59(PASS) / F1.02(PASS) / TO20.6% / SubU1.1(PASS) / 2Y1.78(PASS) / DD-R1.06 —— **全硬检查 PASS，可提交**
+- `ZYgbrPQd` (target_tvr=0.3): S1.78 / F0.99(差0.01) / SubU1.27 / 2Y2.13
+
+表达式：`ts_target_tvr_decay(rank(-1*rank(ts_backfill(pv13_custretsig_retsig,60))+rank(ts_backfill(rel_num_comp,60))), target_tvr=0.2)`
+
+SELF_CORRELATION / PROD_CORRELATION 为 PENDING，需提交时判定；数据源与 AMR ACTIVE 完全不同，PROD 相关预计较低。
