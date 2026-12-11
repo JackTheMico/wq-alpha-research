@@ -106,6 +106,15 @@ EXPENSIVE_TS = {"ts_rank", "ts_zscore", "ts_ir", "ts_regression", "ts_theilsen",
 DEFAULT_MAX_COMPLEXITY = 8.0
 DEFAULT_MAX_SAME_OP = 2
 
+# 算子预算（2026-12-11 定案，见 SKILL 硬性声明 ⑥）：
+# 分箱实测（账户前 1000 条）：过 IS 门槛率在平台 operatorCount 31–40 最高（69%），
+# 41+ 崩到 6%（TO 中位 12.6% → 26.7%），≤15 只有 6~9%（装不下结构）。
+# 本地算子数（只数阶内算子）与平台数的实测对应：
+#   本地 13 → 平台 24 ｜ 本地 19 → 31.5 ｜ 本地 20 → 32 ｜ 本地 21–22 → 45~46（含 36 的好例子）
+# ⇒ 目标区间本地 16–20；硬顶 22；超过 19 先做「删算子不掉分」测试。
+DEFAULT_MAX_OPS = 22
+DEFAULT_OP_SOFT = 19
+
 # 分组字段白名单（不计入算子复杂度，也不当作信号层）
 GROUP_KEYS = {
     "market", "sector", "industry", "subindustry", "country", "currency",
@@ -162,20 +171,49 @@ def collect_ops(expr: str) -> list[tuple[int, str]]:
     return out
 
 
+# 本地算子数 → 平台 operatorCount 的实测对应区间（不是精确公式，结构不同会浮动）
+_PLATFORM_BANDS = [
+    (0, 8, "≤15", "太瘦"),
+    (9, 13, "16~25", "可用"),
+    (14, 18, "27~30", "可用"),
+    (19, 20, "31~34", "黄金区间"),
+    (21, 22, "36~51", "顶格（仅已验证族）"),
+    (23, 999, "45+", "禁"),
+]
+
+
+def platform_ops_band(n_local: int) -> str:
+    """本地算子数 → 平台 `operatorCount` 的实测区间描述（不是精确公式）。"""
+    for lo, hi, label, _ in _PLATFORM_BANDS:
+        if lo <= n_local <= hi:
+            return label
+    return "?"
+
+
+def platform_ops(n_local: int) -> float:
+    """粗略点估计（仅为排序方便）：实测中位比值约 ×1.9。"""
+    return 1.9 * n_local
+
+
 def analyze(expr: str, *, max_complexity: float = DEFAULT_MAX_COMPLEXITY,
-            max_same_op: int = DEFAULT_MAX_SAME_OP) -> dict[str, Any]:
+            max_same_op: int = DEFAULT_MAX_SAME_OP,
+            max_ops: int = DEFAULT_MAX_OPS,
+            op_soft: int = DEFAULT_OP_SOFT) -> dict[str, Any]:
     """分析一条表达式的阶结构，返回诊断结果。
 
     返回字段：
         stage        : 最高阶数（0–4）。0 表示只有预处理/代数，即"裸字段"
         layers       : 各阶出现的算子清单
         complexity   : 算子复杂度总分
-        errors       : 硬错误（污染、复杂度超限）
-        warnings     : 软提示（层次缺失、向量未聚合）
+        n_ops        : 算子总数（本地口径，只数阶内算子）
+        platform_ops : 按实测拟合换算的平台 `operatorCount` 估计
+        errors       : 硬错误（污染、复杂度超限、算子超预算）
+        warnings     : 软提示（层次缺失、向量未聚合、算子偏多）
         verdict      : "OK" / "WARN" / "FAIL"
     """
     expr = (expr or "").strip()
     ops = collect_ops(expr)
+    n_ops = len(ops)
 
     layers: dict[int, list[str]] = {}
     counts: dict[str, int] = {}
@@ -199,6 +237,20 @@ def analyze(expr: str, *, max_complexity: float = DEFAULT_MAX_COMPLEXITY,
         errors.append(
             f"算子复杂度 {complexity:.1f} 超过上限 {max_complexity:.1f}（过拟合风险）。"
             f"按阶拆解：{_fmt_layers(layers)}。请删掉不带来增量的层。"
+        )
+
+    # ---- 2b. 算子总量预算（硬性声明 ⑥）----
+    band = platform_ops_band(n_ops)
+    if n_ops > max_ops:
+        errors.append(
+            f"算子数 {n_ops} 超过预算 {max_ops}（本地 {n_ops} ⇒ 平台约 {band} 个；"
+            f"平台超过 40 后过线率从 69% 崩到 6%，且 TO 会翻倍）。"
+            f"先删再跑：见 SKILL 硬性声明 ⑥ 减法清单。"
+        )
+    elif n_ops > op_soft:
+        warnings.append(
+            f"算子数 {n_ops}（平台约 {band}）已到顶格区，目标区间是本地 16–20。"
+            f"加腿前先做「删算子不掉分」测试。"
         )
 
     # ---- 3. 同算子重复 ----
@@ -229,6 +281,8 @@ def analyze(expr: str, *, max_complexity: float = DEFAULT_MAX_COMPLEXITY,
         "stage_name": STAGE_NAMES.get(stage_max, "未知"),
         "layers": {STAGE_NAMES[k]: v for k, v in sorted(layers.items())},
         "complexity": round(complexity, 1),
+        "n_ops": n_ops,
+        "platform_ops": platform_ops_band(n_ops),
         "op_counts": counts,
         "errors": errors,
         "warnings": warnings,
@@ -320,13 +374,15 @@ render_stage = None  # 在 render 定义后赋值，见文件末尾
 
 
 def stage_gate(expr: str, *, max_complexity: float = DEFAULT_MAX_COMPLEXITY,
-               max_same_op: int = DEFAULT_MAX_SAME_OP) -> tuple[bool, list[str]]:
+               max_same_op: int = DEFAULT_MAX_SAME_OP,
+               max_ops: int = DEFAULT_MAX_OPS) -> tuple[bool, list[str]]:
     """仿真前置闸门：返回 (是否放行, 错误列表)。
 
     只把 errors 当阻断项；warnings 交给调用方决定是否打印。
     与 static_check.run_static_check 同签名风格，便于串接。
     """
-    r = analyze(expr, max_complexity=max_complexity, max_same_op=max_same_op)
+    r = analyze(expr, max_complexity=max_complexity, max_same_op=max_same_op,
+                max_ops=max_ops)
     return (r["verdict"] != "FAIL"), list(r["errors"])
 
 
@@ -334,7 +390,9 @@ def render(result: dict[str, Any]) -> str:
     icon = {"OK": "✅", "WARN": "⚠️", "FAIL": "❌"}[result["verdict"]]
     lines = [
         f"{icon} 阶数={result['stage']}（{result['stage_name']}）  "
-        f"复杂度={result['complexity']}  {result['verdict']}",
+        f"复杂度={result['complexity']}  "
+        f"算子={result.get('n_ops', '?')}（≈平台 {result.get('platform_ops', '?')}）  "
+        f"{result['verdict']}",
     ]
     if result["layers"]:
         for name, ops in result["layers"].items():
@@ -355,6 +413,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--quiet", action="store_true", help="只输出结论行")
     ap.add_argument("--max-complexity", type=float, default=DEFAULT_MAX_COMPLEXITY)
     ap.add_argument("--max-same-op", type=int, default=DEFAULT_MAX_SAME_OP)
+    ap.add_argument("--max-ops", type=int, default=DEFAULT_MAX_OPS,
+                    help="算子总数硬顶（本地口径，默认 22 ≈ 平台 42）")
+    ap.add_argument("--op-soft", type=int, default=DEFAULT_OP_SOFT,
+                    help="算子总数软提示线（默认 18）")
     a = ap.parse_args(argv)
 
     exprs: list[str] = []
@@ -371,7 +433,8 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("需要 expr 或 --file")
 
     results = [
-        analyze(e, max_complexity=a.max_complexity, max_same_op=a.max_same_op)
+        analyze(e, max_complexity=a.max_complexity, max_same_op=a.max_same_op,
+                max_ops=a.max_ops, op_soft=a.op_soft)
         for e in exprs
     ]
 
@@ -380,7 +443,8 @@ def main(argv: list[str] | None = None) -> int:
                          ensure_ascii=False, indent=2))
     elif a.quiet:
         for r in results:
-            print(f"{r['verdict']}\t阶{r['stage']}\t复杂度{r['complexity']}\t{r['expr'][:70]}")
+            print(f"{r['verdict']}\t阶{r['stage']}\t复杂度{r['complexity']}\t"
+                  f"算子{r['n_ops']}(≈平台{r['platform_ops']})\t{r['expr'][:70]}")
     else:
         for r in results:
             print(render(r))
