@@ -2563,3 +2563,27 @@ python scripts/novelty_audit.py --variants v.json --min-novelty 0.35 \
     **三点通用教训**：(1) 低换手弱信号族不要因单腿 S<1 放弃，降换手算子能把它变可提交；
     (2) `ts_target_tvr_decay`/`hump` 在 USA 可用（现场验证，经验136）；
     (3) 精扫重复表达式会返回相同占位读数(TO≈0.006)，不可当真——换参数要确认表达式真的变了。
+
+
+162. **★★★ 本地 est 只代理 SELF，不代理 PROD——PROD 系统性高 0.30（2026-12-11 首次拿到真值）**：
+    同一条 `KPv77E8x`，本地 pnl 相关系数 est=0.370，提交后真实
+    `SELF_CORRELATION=0.358`（几乎完全吻合），但 `PROD_CORRELATION=0.6694`（高出 0.30）。
+    ⇒ ① `pnl_series` 互相关是 SELF 的**可靠代理**，可以放心用它排提交队列；
+    ② 它对 PROD **完全不可用**，且偏低——实测 AMR 价值/ARM 族的 PROD 地板就在 **0.65~0.67**，
+    离 0.7 门槛只剩 0.03 余量。也就是说 AMR 这条骨架**再挤也只能再出极少数几条**。
+    ③ 报候选时不能说「est 0.37 所以很安全」，只能说「SELF 安全，PROD 未知，实测族地板 0.67」。
+
+163. **★★ 「换数据源降 PROD」是错的——USA 供应链族 PROD=0.8932（2026-12-11 代价 1 次 403）**：
+    `gJXbmVjv`（USA/TOP3000，`pv13_custretsig_retsig` 客户收益信号 + `rel_num_comp`
+    供应链关系数，与 AMR 价值族**零字段重叠**）提交判定：`SELF_CORRELATION=0.7438`、
+    `PROD_CORRELATION=0.8932`，双 FAIL。而 AMR 那条是 0.358/0.6694。
+    ⇒ **经济赌注相同的人可能用的是完全不同的字段**，冷门数据集恰恰是人群规避竞争后的聚集地。
+    跨区域/跨数据集**不能**作为「更正交」的先验，必须实测。经验 161 的 USA 成果因此降级为
+    「能造出过线 IS 的 alpha，但过不了相关性闸」。
+
+164. **提交判定书要 57 次 POST；PASS 反而 8 次内落地（2026-12-11 实测）**：
+    `submit_verified` 实测：FAIL 路径约 **57 次 POST × 1s** 才吐 403（body 含
+    SELF/PROD 真值）；PASS 路径 8 次 POST 内 `dateSubmitted` 就写入，靠
+    `status_check_every=8` 的 GET 立刻收工。⇒ 试提交预算按 `max_posts≈80, max_wait≈200s`
+    设即可，不需要 900s 长等（本轮先用 900s 白等了一分半）。被拦 alpha 保持
+    UNSUBMITTED + dateSubmitted=None，**不占每日提交额度**。

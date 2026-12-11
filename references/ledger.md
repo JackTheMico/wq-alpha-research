@@ -5734,3 +5734,38 @@ rel_num/rel_numcomp/comp_pagerank S0.63~0.88 且 TO 仅 0.9~1.1%**（经验101�
 **结论**：换区域策略成功。USA 供应链关系族 + ts_target_tvr_decay 是与 AMR 完全正交的新赌注。
 产出 `references/usa_atoms_2026-12-11.md`、`usa_combo_2026-12-11.md`、`usa_supply_hump_2026-12-11.md`。
 额度刷新 5000 后耗约 103 次。
+
+
+### 15. 首次拿到真实 PROD_CORRELATION：KPv77E8x 提交 ACTIVE（2026-12-11）
+
+**背景**：用户要求「提交一个」。本轮先试 USA 供应链候选 `gJXbmVjv`，被 403 拦下；
+再按本地 est 从低到高试 AMR 队列，**第 1 条即命中**。
+
+**真实判定读数（这是本仓库第一次拿到提交时刻的相关性真值）**：
+
+| alpha | 骨架 | SELF_CORRELATION | PROD_CORRELATION | 判定 |
+|---|---|---|---|---|
+| `gJXbmVjv` | USA 供应链(pv13 客户收益 + 供应链关系) | **0.7438** (限0.7) | **0.8932** (限0.7) | 403 拦下 |
+| `KPv77E8x` | AMR 价值+ARM+60d高点位置+signed_power14 | **0.358** (限0.7) | **0.6694** (限0.7) | **ACTIVE** |
+
+**`KPv77E8x` 提交后状态**：status=ACTIVE，dateSubmitted=2026-12-11T00:52:52-05:00
+S1.93 / F1.92 / TO14.79% / Ret14.6% / DD6.25% / IS_LADDER_SHARPE 1.87 PASS(限1.61) /
+MATCHES_THEMES PASS。表达式回查（`regular.code`）：
+
+    signed_power(rank(0.35*rank(ts_backfill(earnings_to_price_yield_smartest_year2,10))
+      + 0.25*rank(ts_backfill(anl10_ebtfy1_pred_surps_v0_4886,10))
+      + 0.30*rank(ts_backfill(mdl26_sma_arm_country_rank,10))
+      + 0.10*rank(ts_mean(ts_arg_max(close,60),5))), 14)
+
+**两条硬教训**：
+1. **本地 est 是 SELF 的准代理，但对 PROD 系统性低估约 0.30**：
+   `KPv77E8x` est=0.370 → 真实 SELF=0.358（几乎完美），但 PROD=0.6694（差 +0.30）。
+   ⇒ 本地低相关 **不能** 推断 PROD 安全，只能推断 SELF 安全。PROD 地板实际在 0.65 附近。
+2. **「换数据源 ≠ 低 PROD」被证伪**：USA 供应链族与 AMR 价值族毫无字段重叠，
+   PROD 却高达 0.8932。冷门数据源反而是拥挤交易（同一经济赌注被很多人做）。
+   这是对跨区域挖独立赌注路线的直接否定证据。
+
+**工程读数**：判定书要 **57 次 POST**（1s 间隔，约 60s）才吐出 403；
+PASS 路径反而很快（8 次内 `dateSubmitted` 就落地，`submit_verified` 的
+`status_check_every=8` 立刻收工）。被拦的 alpha 仍是 UNSUBMITTED、dateSubmitted=None，
+**不消耗每日提交额度**——所以「逐条试到 ACTIVE」是合法且低成本的。
