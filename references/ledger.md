@@ -5706,3 +5706,31 @@ finnews_nlp）共 29 代表字段 × 正负向 = 58 条 RAW 单腿 rank(field)�
 ⇒ 可靠 Alpha 源只有 `earnings_to_price_yield_smartest_year2` + ARM 引擎 + 位置腿这一条骨架，
 独立赌注供给已枯竭。产出 `references/atoms_recon_2026-12-11.md`。额度刷新至 5000 后耗约 110 次
 （含一次挂死重跑）。
+
+
+### 14. 跨区域侦察 USA/TOP3000：找到第一条新骨架可提交候选（2026-12-11）
+
+**背景**：AMR 三条路径全证伪后，用户要求跨区开新一轮。实时 `preflight --themes`：只有 AMR 有 PASS 主题，
+USA/EUR/GLB 无主题倍率（经验96）。按经验97建议换 USA（EUR/TOP2500 已死锁）。
+
+**第一步 单因子筛查（49 条，经验98只跑单方向）**：7 个 AMR 没有的数据族
+（期权PCR/波动率、社媒情绪、系统风险beta、供应链关系pv13、新闻、基本面）。
+结果：仅 1 条 |S|>=1（客户收益信号 custsig S-1.70，TO135%）；但发现**供应链关系族
+rel_num/rel_numcomp/comp_pagerank S0.63~0.88 且 TO 仅 0.9~1.1%**（经验101的低换手高收益腿）。
+
+**第二步 组合（24 条）**：供应链配对后 S 冲到 1.95 但 TO 爆炸到 90~135%，
+`HIGH_TURNOVER`+`LOW_FITNESS` 双杀；压低换手又没 S。S 与 TO 不可兼得。
+
+**第三步 降换手（12 条，翻盘）**：`hump` / `ts_target_tvr_decay` 在 USA 生效（现场验证，经验136）。
+`ts_target_tvr_decay(供应链腿, target_tvr=0.2)` 拿到：
+- **`gJXbmVjv`** S1.59(PASS限1.58)/F1.02(PASS限1.0)/TO20.6%/SubU1.1(PASS)/**2Y1.78(PASS)**/DD-R1.06
+  → 所有硬检查 PASS，仅 SELF/PROD 待提交判定。**第一条 USA 可提交候选，全新骨架**。
+- `ZYgbrPQd` target_tvr=0.3: S1.78/F0.99(差0.01)/SubU1.27/2Y2.13 —— 仅 Fitness 差一点。
+
+**关键坑**：批量归因再次错配（经验153）——日志名 hump_h0.03 实际回查是 ts_target_tvr_decay；
+必须用 GET /alphas/{id} 的 regular.code 回查。精扫批 h0.03~0.10 全返回相同读数(S0.86/TO0.006)
+是重复表达式占位结果，无效。
+
+**结论**：换区域策略成功。USA 供应链关系族 + ts_target_tvr_decay 是与 AMR 完全正交的新赌注。
+产出 `references/usa_atoms_2026-12-11.md`、`usa_combo_2026-12-11.md`、`usa_supply_hump_2026-12-11.md`。
+额度刷新 5000 后耗约 103 次。

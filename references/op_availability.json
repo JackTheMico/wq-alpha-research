@@ -1,162 +1,174 @@
 {
-  "AMR|TOP600|group_normalize": {
-    "alpha_id": null,
-    "checked_at": "2026-12-10T14:03:36Z",
-    "expression": "group_normalize(close, industry)",
-    "idiom": "A",
-    "message": "Attempted to use inaccessible or unknown operator \"group_normalize\". <linkToCommonErrorMessages>Learn more</linkToCommonErrorMessages>",
-    "region": "AMR",
-    "status": "NO_OPERATOR",
-    "universe": "TOP600"
-  },
-  "AMR|TOP600|hump": {
-    "alpha_id": "A1eGMKzg",
-    "checked_at": "2026-12-10T08:11:12Z",
-    "expression": "hump(rank(close), hump=0.01)",
-    "idiom": "M",
-    "message": "Alpha expression includes a reversion component so we may not accept these alphas in the future, try working on different alpha ideas. <linkToCommonErrorMessages>Learn more</linkToCommonErrorMessages>",
-    "region": "AMR",
-    "status": "OK",
-    "universe": "TOP600"
-  },
-  "AMR|TOP600|hump_decay": {
-    "alpha_id": null,
-    "checked_at": "2026-12-10T08:02:32Z",
-    "expression": "hump_decay(rank(close), 0.1)",
-    "idiom": "M",
-    "message": "Attempted to use inaccessible or unknown operator \"hump_decay\". <linkToCommonErrorMessages>Learn more</linkToCommonErrorMessages>",
-    "region": "AMR",
-    "status": "NO_OPERATOR",
-    "universe": "TOP600"
-  },
-  "AMR|TOP600|jump_decay": {
-    "alpha_id": null,
-    "checked_at": "2026-12-10T08:06:15Z",
-    "expression": "jump_decay(rank(close), 0.1)",
-    "idiom": "M",
-    "message": "Attempted to use inaccessible or unknown operator \"jump_decay\". <linkToCommonErrorMessages>Learn more</linkToCommonErrorMessages>",
-    "region": "AMR",
-    "status": "NO_OPERATOR",
-    "universe": "TOP600"
-  },
-  "AMR|TOP600|regression_neut": {
-    "alpha_id": null,
-    "checked_at": "2026-12-10T14:00:43Z",
-    "expression": "regression_neut(rank(close), group_zscore(cap, industry))",
-    "idiom": "A",
-    "message": "Attempted to use inaccessible or unknown operator \"regression_neut\". <linkToCommonErrorMessages>Learn more</linkToCommonErrorMessages>",
-    "region": "AMR",
-    "status": "NO_OPERATOR",
-    "universe": "TOP600"
-  },
-  "AMR|TOP600|ts_arg_max": {
-    "alpha_id": "2r9lvVzN",
-    "checked_at": "2026-12-10T14:09:28Z",
-    "expression": "ts_arg_max(close, 20)",
-    "idiom": "E",
-    "message": "",
-    "region": "AMR",
-    "status": "OK",
-    "universe": "TOP600"
-  },
-  "AMR|TOP600|ts_arg_min": {
-    "alpha_id": "58rlM9w5",
-    "checked_at": "2026-12-10T14:12:01Z",
-    "expression": "ts_arg_min(close, 20)",
-    "idiom": "E",
-    "message": "",
-    "region": "AMR",
-    "status": "OK",
-    "universe": "TOP600"
-  },
-  "AMR|TOP600|ts_av_diff": {
-    "alpha_id": "omRqnoNv",
-    "checked_at": "2026-12-10T14:07:46Z",
-    "expression": "ts_av_diff(close, 20)",
-    "idiom": "B",
-    "message": "Alpha expression includes a reversion component so we may not accept these alphas in the future, try working on different alpha ideas. <linkToCommonErrorMessages>Learn more</linkToCommonErrorMessages>",
-    "region": "AMR",
-    "status": "OK",
-    "universe": "TOP600"
-  },
-  "AMR|TOP600|ts_decay_exp_window": {
-    "alpha_id": null,
-    "checked_at": "2026-12-10T08:05:48Z",
-    "expression": "ts_decay_exp_window(rank(close), 5, factor=0.5)",
-    "idiom": "M",
-    "message": "Attempted to use inaccessible or unknown operator \"ts_decay_exp_window\". <linkToCommonErrorMessages>Learn more</linkToCommonErrorMessages>",
-    "region": "AMR",
-    "status": "NO_OPERATOR",
-    "universe": "TOP600"
-  },
-  "AMR|TOP600|ts_decay_linear": {
-    "alpha_id": "blJQZ7p6",
-    "checked_at": "2026-12-10T08:05:20Z",
-    "expression": "ts_decay_linear(rank(close), 5)",
-    "idiom": "M",
-    "message": "Alpha expression includes a reversion component so we may not accept these alphas in the future, try working on different alpha ideas. <linkToCommonErrorMessages>Learn more</linkToCommonErrorMessages>",
-    "region": "AMR",
-    "status": "OK",
-    "universe": "TOP600"
-  },
-  "AMR|TOP600|ts_kurtosis": {
-    "alpha_id": null,
-    "checked_at": "2026-12-10T14:14:29Z",
-    "expression": "ts_kurtosis(returns, 20)",
-    "idiom": "E",
-    "message": "",
-    "region": "AMR",
-    "status": "ERROR",
-    "universe": "TOP600"
-  },
-  "AMR|TOP600|ts_regression": {
-    "alpha_id": "omRqnQJl",
-    "checked_at": "2026-12-10T14:05:09Z",
-    "expression": "ts_regression(close, ts_mean(close, 20), 20)",
-    "idiom": "B",
-    "message": "Alpha expression includes a reversion component so we may not accept these alphas in the future, try working on different alpha ideas. <linkToCommonErrorMessages>Learn more</linkToCommonErrorMessages>",
-    "region": "AMR",
-    "status": "OK",
-    "universe": "TOP600"
-  },
-  "AMR|TOP600|ts_target_tvr": {
-    "alpha_id": null,
-    "checked_at": "2026-12-10T08:11:39Z",
-    "expression": "ts_target_tvr(rank(close), target_tvr=0.1)",
-    "idiom": "M",
-    "message": "Attempted to use inaccessible or unknown operator \"ts_target_tvr\". <linkToCommonErrorMessages>Learn more</linkToCommonErrorMessages>",
-    "region": "AMR",
-    "status": "NO_OPERATOR",
-    "universe": "TOP600"
-  },
-  "AMR|TOP600|ts_target_tvr_decay": {
-    "alpha_id": "ZYgEegb0",
-    "checked_at": "2026-12-10T08:14:43Z",
-    "expression": "ts_target_tvr_decay(rank(close), target_tvr=0.1)",
-    "idiom": "M",
-    "message": "Alpha expression includes a reversion component so we may not accept these alphas in the future, try working on different alpha ideas. <linkToCommonErrorMessages>Learn more</linkToCommonErrorMessages>",
-    "region": "AMR",
-    "status": "OK",
-    "universe": "TOP600"
-  },
-  "AMR|TOP600|ts_target_tvr_hump": {
-    "alpha_id": "E5NGXEN1",
-    "checked_at": "2026-12-10T08:13:11Z",
-    "expression": "ts_target_tvr_hump(rank(close), target_tvr=0.1)",
-    "idiom": "M",
-    "message": "Alpha expression includes a reversion component so we may not accept these alphas in the future, try working on different alpha ideas. <linkToCommonErrorMessages>Learn more</linkToCommonErrorMessages>",
-    "region": "AMR",
-    "status": "OK",
-    "universe": "TOP600"
-  },
-  "AMR|TOP600|vector_neut": {
-    "alpha_id": "0mxweVKK",
-    "checked_at": "2026-12-10T14:03:08Z",
-    "expression": "vector_neut(rank(close), rank(cap))",
-    "idiom": "A",
-    "message": "Alpha expression includes a reversion component so we may not accept these alphas in the future, try working on different alpha ideas. <linkToCommonErrorMessages>Learn more</linkToCommonErrorMessages>",
-    "region": "AMR",
-    "status": "OK",
-    "universe": "TOP600"
-  }
+ "AMR|TOP600|group_normalize": {
+  "alpha_id": null,
+  "checked_at": "2026-12-10T14:03:36Z",
+  "expression": "group_normalize(close, industry)",
+  "idiom": "A",
+  "message": "Attempted to use inaccessible or unknown operator \"group_normalize\". <linkToCommonErrorMessages>Learn more</linkToCommonErrorMessages>",
+  "region": "AMR",
+  "status": "NO_OPERATOR",
+  "universe": "TOP600"
+ },
+ "AMR|TOP600|hump": {
+  "alpha_id": "A1eGMKzg",
+  "checked_at": "2026-12-10T08:11:12Z",
+  "expression": "hump(rank(close), hump=0.01)",
+  "idiom": "M",
+  "message": "Alpha expression includes a reversion component so we may not accept these alphas in the future, try working on different alpha ideas. <linkToCommonErrorMessages>Learn more</linkToCommonErrorMessages>",
+  "region": "AMR",
+  "status": "OK",
+  "universe": "TOP600"
+ },
+ "AMR|TOP600|hump_decay": {
+  "alpha_id": null,
+  "checked_at": "2026-12-10T08:02:32Z",
+  "expression": "hump_decay(rank(close), 0.1)",
+  "idiom": "M",
+  "message": "Attempted to use inaccessible or unknown operator \"hump_decay\". <linkToCommonErrorMessages>Learn more</linkToCommonErrorMessages>",
+  "region": "AMR",
+  "status": "NO_OPERATOR",
+  "universe": "TOP600"
+ },
+ "AMR|TOP600|jump_decay": {
+  "alpha_id": null,
+  "checked_at": "2026-12-10T08:06:15Z",
+  "expression": "jump_decay(rank(close), 0.1)",
+  "idiom": "M",
+  "message": "Attempted to use inaccessible or unknown operator \"jump_decay\". <linkToCommonErrorMessages>Learn more</linkToCommonErrorMessages>",
+  "region": "AMR",
+  "status": "NO_OPERATOR",
+  "universe": "TOP600"
+ },
+ "AMR|TOP600|regression_neut": {
+  "alpha_id": null,
+  "checked_at": "2026-12-10T14:00:43Z",
+  "expression": "regression_neut(rank(close), group_zscore(cap, industry))",
+  "idiom": "A",
+  "message": "Attempted to use inaccessible or unknown operator \"regression_neut\". <linkToCommonErrorMessages>Learn more</linkToCommonErrorMessages>",
+  "region": "AMR",
+  "status": "NO_OPERATOR",
+  "universe": "TOP600"
+ },
+ "AMR|TOP600|ts_arg_max": {
+  "alpha_id": "2r9lvVzN",
+  "checked_at": "2026-12-10T14:09:28Z",
+  "expression": "ts_arg_max(close, 20)",
+  "idiom": "E",
+  "message": "",
+  "region": "AMR",
+  "status": "OK",
+  "universe": "TOP600"
+ },
+ "AMR|TOP600|ts_arg_min": {
+  "alpha_id": "58rlM9w5",
+  "checked_at": "2026-12-10T14:12:01Z",
+  "expression": "ts_arg_min(close, 20)",
+  "idiom": "E",
+  "message": "",
+  "region": "AMR",
+  "status": "OK",
+  "universe": "TOP600"
+ },
+ "AMR|TOP600|ts_av_diff": {
+  "alpha_id": "omRqnoNv",
+  "checked_at": "2026-12-10T14:07:46Z",
+  "expression": "ts_av_diff(close, 20)",
+  "idiom": "B",
+  "message": "Alpha expression includes a reversion component so we may not accept these alphas in the future, try working on different alpha ideas. <linkToCommonErrorMessages>Learn more</linkToCommonErrorMessages>",
+  "region": "AMR",
+  "status": "OK",
+  "universe": "TOP600"
+ },
+ "AMR|TOP600|ts_decay_exp_window": {
+  "alpha_id": null,
+  "checked_at": "2026-12-10T08:05:48Z",
+  "expression": "ts_decay_exp_window(rank(close), 5, factor=0.5)",
+  "idiom": "M",
+  "message": "Attempted to use inaccessible or unknown operator \"ts_decay_exp_window\". <linkToCommonErrorMessages>Learn more</linkToCommonErrorMessages>",
+  "region": "AMR",
+  "status": "NO_OPERATOR",
+  "universe": "TOP600"
+ },
+ "AMR|TOP600|ts_decay_linear": {
+  "alpha_id": "blJQZ7p6",
+  "checked_at": "2026-12-10T08:05:20Z",
+  "expression": "ts_decay_linear(rank(close), 5)",
+  "idiom": "M",
+  "message": "Alpha expression includes a reversion component so we may not accept these alphas in the future, try working on different alpha ideas. <linkToCommonErrorMessages>Learn more</linkToCommonErrorMessages>",
+  "region": "AMR",
+  "status": "OK",
+  "universe": "TOP600"
+ },
+ "AMR|TOP600|ts_kurtosis": {
+  "alpha_id": null,
+  "checked_at": "2026-12-10T14:14:29Z",
+  "expression": "ts_kurtosis(returns, 20)",
+  "idiom": "E",
+  "message": "",
+  "region": "AMR",
+  "status": "ERROR",
+  "universe": "TOP600"
+ },
+ "AMR|TOP600|ts_regression": {
+  "alpha_id": "omRqnQJl",
+  "checked_at": "2026-12-10T14:05:09Z",
+  "expression": "ts_regression(close, ts_mean(close, 20), 20)",
+  "idiom": "B",
+  "message": "Alpha expression includes a reversion component so we may not accept these alphas in the future, try working on different alpha ideas. <linkToCommonErrorMessages>Learn more</linkToCommonErrorMessages>",
+  "region": "AMR",
+  "status": "OK",
+  "universe": "TOP600"
+ },
+ "AMR|TOP600|ts_target_tvr": {
+  "alpha_id": null,
+  "checked_at": "2026-12-10T08:11:39Z",
+  "expression": "ts_target_tvr(rank(close), target_tvr=0.1)",
+  "idiom": "M",
+  "message": "Attempted to use inaccessible or unknown operator \"ts_target_tvr\". <linkToCommonErrorMessages>Learn more</linkToCommonErrorMessages>",
+  "region": "AMR",
+  "status": "NO_OPERATOR",
+  "universe": "TOP600"
+ },
+ "AMR|TOP600|ts_target_tvr_decay": {
+  "alpha_id": "ZYgEegb0",
+  "checked_at": "2026-12-10T08:14:43Z",
+  "expression": "ts_target_tvr_decay(rank(close), target_tvr=0.1)",
+  "idiom": "M",
+  "message": "Alpha expression includes a reversion component so we may not accept these alphas in the future, try working on different alpha ideas. <linkToCommonErrorMessages>Learn more</linkToCommonErrorMessages>",
+  "region": "AMR",
+  "status": "OK",
+  "universe": "TOP600"
+ },
+ "AMR|TOP600|ts_target_tvr_hump": {
+  "alpha_id": "E5NGXEN1",
+  "checked_at": "2026-12-10T08:13:11Z",
+  "expression": "ts_target_tvr_hump(rank(close), target_tvr=0.1)",
+  "idiom": "M",
+  "message": "Alpha expression includes a reversion component so we may not accept these alphas in the future, try working on different alpha ideas. <linkToCommonErrorMessages>Learn more</linkToCommonErrorMessages>",
+  "region": "AMR",
+  "status": "OK",
+  "universe": "TOP600"
+ },
+ "AMR|TOP600|vector_neut": {
+  "alpha_id": "0mxweVKK",
+  "checked_at": "2026-12-10T14:03:08Z",
+  "expression": "vector_neut(rank(close), rank(cap))",
+  "idiom": "A",
+  "message": "Alpha expression includes a reversion component so we may not accept these alphas in the future, try working on different alpha ideas. <linkToCommonErrorMessages>Learn more</linkToCommonErrorMessages>",
+  "region": "AMR",
+  "status": "OK",
+  "universe": "TOP600"
+ },
+ "USA|TOP3000|ts_decay_linear": {
+  "status": "ERROR",
+  "message": "轮询超过 240s 未达终态"
+ },
+ "USA|TOP3000|hump": {
+  "status": "OK",
+  "message": ""
+ },
+ "USA|TOP3000|ts_target_tvr_decay": {
+  "status": "OK",
+  "message": ""
+ }
 }

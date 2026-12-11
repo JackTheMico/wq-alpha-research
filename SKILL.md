@@ -2551,3 +2551,15 @@ python scripts/novelty_audit.py --variants v.json --min-novelty 0.35 \
     可靠 Alpha 源唯一：`earnings_to_price_yield_smartest_year2`+ARM+位置腿。
     另：新架构师跑批务必设 `BrainSession(poll_cap=240)`，默认 900s 会让单个挂死 sim 拖 35 分钟；
     且结果要在脚本内增量存盘，否则全批会因 1 条挂起而全丢。
+
+
+161. **★★★★ 换区域可破独立赌注枯竭：USA 供应链关系族 + ts_target_tvr_decay（2026-12-11，103 条）**：
+    AMR 三条路证伪后跨区到 USA/TOP3000（注意：preflight 实时查，USA 无主题倍率，只有 AMR 有 PASS）。
+    按经验98单因子筛查（单方向即可，经验98纠正：负 S 取 -1 不用跑双向）：49 条覆盖 7 个新数据族。
+    发现供应链关系族（pv13_custretsig_retsig / rel_num_comp）S0.6~0.9 但 **TO 仅 0.9~1.1%**。
+    直接组合 S→1.95 但 TO→97%（S 与 TO 不可兼得）。**翻盘靠降换手**：
+    `ts_target_tvr_decay(rank(-1*rank(ts_backfill(pv13_custretsig_retsig,60))+rank(ts_backfill(rel_num_comp,60))), target_tvr=0.2)`
+    → `gJXbmVjv` S1.59/F1.02/TO20.6%/SubU1.1/2Y1.78 全硬检查 PASS，是 AMR 之外第一条可提交候选。
+    **三点通用教训**：(1) 低换手弱信号族不要因单腿 S<1 放弃，降换手算子能把它变可提交；
+    (2) `ts_target_tvr_decay`/`hump` 在 USA 可用（现场验证，经验136）；
+    (3) 精扫重复表达式会返回相同占位读数(TO≈0.006)，不可当真——换参数要确认表达式真的变了。
