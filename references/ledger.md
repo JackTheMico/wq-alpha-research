@@ -5685,3 +5685,24 @@ B_swapL2_roe_neg S1.68/F1.37 BET0.633），**独立赌注 0 条**。est 地板�
 **结论**：相关锁定不在字段而在 IS_LADDER_SHARPE 这道闸——它要求全季稳健，结构微调普遍挂 ladder。
 换价值/预测腿无法产生独立赌注。产出 `references/candidates_2026-12-11_fields.md`（负面结论）。
 额度 2825→2784（耗 41 次）。
+
+
+### 13. 全新骨架侦察：原子腿 RAW 扫描（2026-12-11，58 条，全灭）
+
+**目标**：用户要求「换整个骨架，重新在主题内挖掘」。按经验124/114/98/121：骨架不是杠杆、
+原子腿才是；拿新主题 alpha 的正确路径是换数据集；新字段必须先单因子筛原子腿，再组合。
+本地盘点 AMR 字段池（12003 字段）得 13 个未开垦数据集，挑 7 个（multifactor_return_pred /
+insider_agg_matrix / fundamental44 / model37 信用 / multi_source_model / ai_equity_alpha /
+finnews_nlp）共 29 代表字段 × 正负向 = 58 条 RAW 单腿 rank(field)，FULL 仿真。
+
+**结果**：36 条有读数，**最高 |S| 仅 0.87**（mf_conf60），其余 0.0~0.53，全部 LOW_SHARPE+LOW_FITNESS。
+16 条无读数（部分字段 FASTEXPR 不可见 / 挂起）。按经验98/121铁律：原子腿全灭 → 不组合。
+
+**异常**：mf_conf60 TO=1.568(156%)、Ret+26.6%、DD/Ret2.65——典型高换手预测信号，S 被换手吞掉，
+再次验证经验110（Fitness 是换手的函数）和经验117（预测收益类在 AMR 换手爆炸）。
+
+**结论**：AMR 战场三条路均证伪——(1)换价值/预测腿(批量3,35条)全挂 ladder；
+(2)换位置/权重内层(批量2,60条)虽 28 全绿但同一赌注；(3)换数据集原子腿(本批,58条)全弱信号。
+⇒ 可靠 Alpha 源只有 `earnings_to_price_yield_smartest_year2` + ARM 引擎 + 位置腿这一条骨架，
+独立赌注供给已枯竭。产出 `references/atoms_recon_2026-12-11.md`。额度刷新至 5000 后耗约 110 次
+（含一次挂死重跑）。

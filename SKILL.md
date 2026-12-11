@@ -2539,3 +2539,15 @@ python scripts/novelty_audit.py --variants v.json --min-novelty 0.35 \
     但 30/35 挂在 IS_LADDER_SHARPE。⇒ 相关锁定的真正瓶颈是全时段稳健闸门，不是字段同源。
     结论：想增加独立赌注数量，继续换字段是死路；应换**引擎腿 L3**（ARM 之外）或整个骨架，
     且新结构必须能过 IS_LADDER_SHARPE（历史只有 ARM 引擎+位置腿骨架稳定过闸）。
+
+
+160. **★★★★ 换整个骨架也走不通：AMR 新数据集原子腿全弱信号（2026-12-11，58 条负面）**：
+    用户要求「换整个骨架重新挖」。按经验98/121先做原子腿 RAW 扫描（不直接组合）：
+    7 个未开垦数据集（multifactor_return_pred/insider_agg_matrix/fundamental44/model37信用/
+    multi_source_model/ai_equity_alpha/finnews_nlp）29 字段 × 正负向 = 58 条 FULL。
+    **36 条有读数最高 |S| 仅 0.87，全部 LOW_SHARPE+LOW_FITNESS**，16 条字段不可见/挂起。
+    按铁律「原子腿全灭不组合」，换数据集这条路封死。
+    **AMR 三条独立赌注路径全证伪**：换价值/预测腿(ladder FAIL)、换内层(同赌注)、换数据集(弱信号)。
+    可靠 Alpha 源唯一：`earnings_to_price_yield_smartest_year2`+ARM+位置腿。
+    另：新架构师跑批务必设 `BrainSession(poll_cap=240)`，默认 900s 会让单个挂死 sim 拖 35 分钟；
+    且结果要在脚本内增量存盘，否则全批会因 1 条挂起而全丢。
