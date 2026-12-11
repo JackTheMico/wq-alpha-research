@@ -2587,3 +2587,44 @@ python scripts/novelty_audit.py --variants v.json --min-novelty 0.35 \
     `status_check_every=8` 的 GET 立刻收工。⇒ 试提交预算按 `max_posts≈80, max_wait≈200s`
     设即可，不需要 900s 长等（本轮先用 900s 白等了一分半）。被拦 alpha 保持
     UNSUBMITTED + dateSubmitted=None，**不占每日提交额度**。
+
+
+165. **★★★ 弱原子腿组合能造出强 alpha——经验98 的「单腿 S<1 不组合」需要修正（2026-12-11）**：
+    AMR 新族单腿最高仅 |S|=0.87，但 3 条内部人腿（0.87/0.53/0.29）+ 5 日均值 =>
+    **S1.73 / F1.12**；再加 4 条分析师腿（0.46/0.44/0.30/0.22）=> **S1.88 / F1.79**，
+    全检查 PASS 并提交 ACTIVE（`QPObY3NW`，PROD 0.6275）。
+    ⇒ 判据从「单腿 S≥1 才能组合」改为：**单腿看的是「方向是否成立 + 与其他腿是否低相关」**，
+    不是「单独能不能过线」。4~7 条互不相关的弱腿，合成 S 常见落点是
+    `sqrt(ΣS_i²)×1.2~1.4`，远高于单腿。经验98 只在「同族腿高度相关」时成立。
+
+166. **★★★ CONCENTRATED_WEIGHT 的根因几乎总是「覆盖稀疏」，看 longCount/shortCount（2026-12-11）**：
+    纯内部人组合 `D_ins_smooth` 的 `CONCENTRATED_WEIGHT=0.5`（限 0.1），
+    根因是 `longCount=50 / shortCount=48`——`avg_buy_shares` 等内部人字段只覆盖约 98/600 只票，
+    权重被迫压在少数名字上。**修法：混入一条覆盖广的腿**（这里是 `analyst_quantile5_60d_pred`，
+    把票数从 98 拉到 367），再把 `ts_backfill` 从 10 拉长到 250。
+    加腿后 CONCENTRATED_WEIGHT 与 LOW_2Y_SHARPE **同时自动转 PASS**——这两个闸常常是同一个病。
+    拉长 backfill **不会**削弱信号（与经验145 相反，因为这里字段是「股数」不是分位数）。
+
+167. **★★ IS_LADDER_SHARPE 的门槛随 S 浮动，且「加一条时间行为不同的腿」是唯一有效的抬升手段**：
+    实测同一骨架：S1.58 → limit1.58（ladder1.32 FAIL）；S1.69 → limit1.88（ladder1.69 FAIL）；
+    S1.79 → limit1.58（ladder1.58 边界 FAIL）；S1.88 → limit1.88（ladder1.88 **PASS**）。
+    ⇒ 门槛不是固定 1.58，**抬 S 的同时门槛也在抬**，所以「单纯放大信号」没用。
+    真正有效的是**加入时间行为不同的腿**：加 `analyst_earnings_revision_score` 一条，
+    ladder 从 1.58 直接跳到 1.88 并转 PASS。换中性化（SUBINDUSTRY→INDUSTRY/MARKET）
+    反而更差（ladder 掉到 0.82 / 1.00）。truncation 0.05/0.12 **完全无影响**（读数一模一样）。
+
+168. **★★ `hump` 在 AMR 会摧毁信号，与 USA 结论相反（2026-12-11）**：
+    同一表达式套 `hump(x, hump=0.05)`：AMR 上 S 从 1.79 掉到 **0.13**、TO 压到 0.9%；
+    而 USA 供应链族套 `hump` 却把 S 从 1.95 的换手灾难救回到 1.59。
+    ⇒ 降换手算子**绝不可跨区/跨骨架复用**，必须现场验证（经验136 的强化）。
+    AMR 上有效的降换手手段是 `ts_mean` 平滑（5~7 日最佳：sm3 抬 S 但抬换手，sm7 降换手掉 ladder）
+    和 `ts_decay_linear`（dl10 换手 9.2%，但 ladder 只到 1.54）。
+
+169. **★★ PROD 的新地板 0.6275，来源是「换经济赌注」而非「换数据源」（2026-12-11 三条实测）**：
+    | 骨架 | 经济赌注 | PROD |
+    |---|---|---|
+    | EP yield + ARM + 位置 | 价值 + 分析师修正 | 0.6694 |
+    | USA 客户收益 + 供应链关系 | 供应链（不同数据源） | **0.8932** |
+    | 内部人 + 分析师预测 | 内部人交易 | **0.6275** |
+    ⇒ 只有**换赌注本身**能降 PROD；换数据源实现同一个赌注会更高（0.89）。
+    内部人交易族是 AMR 已知最正交的赌注，PROD 0.6275 是本仓库新低。

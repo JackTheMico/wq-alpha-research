@@ -5769,3 +5769,64 @@ MATCHES_THEMES PASS。表达式回查（`regular.code`）：
 PASS 路径反而很快（8 次内 `dateSubmitted` 就落地，`submit_verified` 的
 `status_check_every=8` 立刻收工）。被拦的 alpha 仍是 UNSUBMITTED、dateSubmitted=None，
 **不消耗每日提交额度**——所以「逐条试到 ACTIVE」是合法且低成本的。
+
+
+### 16. 第二个 ACTIVE + PROD 新低 0.6275：内部人×分析师新族组合 QPObY3NW（2026-12-11）
+
+**动机**：KPv77E8x 的 PROD=0.6694 说明「价值+ARM」族地板在 0.67，同族变体已无空间。
+真正的出路是换**经济赌注**，而不是换数据源。
+
+**第一步（零额度，但踩坑）**：重新审视 `atoms_recon_raw.json` 的 58 条原子腿，
+发现 **expression/field 与 alpha_id 错位**（经验153 第三次复现）。用 `regular.code`
+回查后重建映射（`atoms_true.json`），真实 top 腿与旧标签完全不同：
+
+| 字段 | 修正后 \|S\| | TO | 族 |
+|---|---|---|---|
+| `avg_buy_shares` | 0.87 | 157% | 内部人 |
+| `directional_indicator` | 0.53 | 33% | 内部人 |
+| `analyst_quantile5_60d_pred` | 0.46 | 53% | 分析师 |
+| `analyst_coverage_breadth` | 0.44 | 40% | 分析师 |
+| `fnd44_score` | 0.38 | **7%** | 会计质量 |
+| `credit_risk_news_component` | 0.25 | **4%** | 信用风险 |
+
+**第二步（25 条 FULL）**：多腿组合。**`D_ins_smooth`（纯内部人 3 腿 + 5日均值）
+S1.73 / F1.12 / TO42.5% / Ret17.8%** —— 首次证明纯弱腿组合能过 S/F 双线。
+但 `CONCENTRATED_WEIGHT=0.5`（限 0.1）与 `LOW_2Y_SHARPE=1.31`（限 1.58）双挂。
+
+**第三步（21 条精修）**：诊断出 CONCENTRATED_WEIGHT 的根因是**覆盖稀疏**——
+`longCount=50 / shortCount=48`，内部人字段只覆盖约 98/600 只票。
+拉长 `ts_backfill` 到 250 + 混入覆盖面广的分析师腿后，权重摊到 367 只票：
+`X_anq30`（insider3 + analyst_quantile5 0.30）→ **S1.58 / F1.18 / TO13.5% / DD4.4%**，
+CONCENTRATED_WEIGHT 与 LOW_2Y_SHARPE 双双转 PASS，只剩 `IS_LADDER_SHARPE=1.32`（限1.58）。
+
+**第四步（17 条攻坚）**：加腿提 S。`A_f3`（6 腿）S1.79/F1.62 但 ladder 1.58 恰等于 limit；
+`G_p_rev`（7 腿，加入 `analyst_earnings_revision_score`）→ **S1.88 / F1.79 / TO11.1% / DD5.7%
+/ ladder 1.88 PASS / fails=[]**，全绿。
+
+**提交结果（同日第二次 ACTIVE）**：
+
+| 项 | 值 |
+|---|---|
+| alpha | `QPObY3NW` |
+| status | **ACTIVE**（dateSubmitted 2026-12-11T02:02:51-05:00） |
+| S / F / TO | 1.88 / 1.79 / 11.1% |
+| Ret / DD | 13.6% / 5.7% |
+| SELF_CORRELATION | **0.3558** |
+| **PROD_CORRELATION** | **0.6275**（历史最低，前值 0.6694） |
+
+表达式：
+```
+rank(0.28*ts_mean(rank(ts_backfill(avg_buy_shares,250)),5)
+   + 0.18*ts_mean(rank(ts_backfill(directional_indicator,250)),5)
+   + 0.09*ts_mean(rank(-1*ts_backfill(avg_top_sell_shares,250)),5)
+   + 0.18*ts_mean(rank(ts_backfill(analyst_quantile5_60d_pred,250)),5)
+   + 0.09*ts_mean(rank(ts_backfill(analyst_coverage_breadth,250)),5)
+   + 0.09*ts_mean(rank(ts_backfill(analyst_forecast_accuracy,250)),5)
+   + 0.09*ts_mean(rank(ts_backfill(analyst_earnings_revision_score,250)),5))
+```
+
+**本地互相关（日收益，2562 天）**：vs KPv77E8x **0.224**、vs ZYgEqg11 **0.068**、
+vs 正交队列 0.160/0.161/0.369/0.206 —— 与已有全部赌注低相关。
+
+**结论**：降 PROD 的唯一有效路径是**换经济赌注**（内部人交易 + 分析师预测），
+而不是换数据集（USA 供应链 0.89 已证伪）或换参数（同族 0.67 封顶）。

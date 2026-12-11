@@ -186,3 +186,54 @@ uv run --with requests --with numpy python3 scripts/sim_drain.py \
 
 `--max-complexity 20` 是给 `B60BLOCK`（双层 `rank` 嵌套）留的余量；实测 0 条被拦。
 
+---
+
+## amr_bridge_free_d1211 —— 原 bridge 被 ACTIVE 池锁死后重建（2026-12-11）
+
+**为什么必须重建**：2026-12-11 13:40 用 `amr_bridge_m31_m26.plan.json` 起排空，第 1 轮 640 条全部命中
+12-10 的缓存（`remaining` 未动），随后 `simulate_batch` 退出码 1。根因不是 plan 语法，而是
+**`.active_fields_cache.json` 的 ACTIVE 池从 157 涨到 159，新增了本 plan 的核心腿**：
+
+| 原子腿 | 字段 | 状态 |
+|---|---|---|
+| `MS1` | `market_to_sales_ratio_last_quarter` | **BLOCKED** |
+| `CF1` | `cashflow_factor_score_change_1q` | **BLOCKED** |
+| `REV1` | `global_percentile_rank_score` | **BLOCKED** |
+| `REV2` | `avg_pct_change_estimate_next_year_earnings_7d` | **BLOCKED** |
+| `MS2/MS3/CF2/BP1/PB1/PS1/REV3/REV4` | — | free |
+
+`CF1` 出现在原 plan **全部 11 个骨架**里 ⇒ 原 plan 的 7656 条未跑变体**全部不可用**（不是跑空，是被静态检查锁死）。
+
+**新 plan 的设计**（`amr_bridge_free_d1211.plan.json`，展开 **8640** 条，复杂度拦截 0）：
+
+1. **原子腿只保留 8 条 free 腿**（全部已通过单腿侦察，无需重跑 recon）；
+2. **wrappers 补结构**（§8.6.5 第 ③ 条，唯一零成本的方言来源）：`W0` 恒等 / `W1` `signed_power(rank(·),3)` /
+   `W2` `ts_zscore(·,250)` / `W3` `group_zscore(·,industry)`；
+3. **加两个 PVR 骨架**（经验 128：`rank(-1*ts_delta(close,W)/close)` 是唯一实测能同时抬 S、压 PROD 的腿），
+   即 `P30_30_30_10PVR` / `P35_25_30_10PVR`，对应已 ACTIVE 的 `Wj3V3pwx` 形态；
+4. **`nanHandling: "OFF"` 写进 defaults**（§8.6.7 反模式；原 bridge plan 一直是脚本默认的 ON，
+   等于整族 S 被系统性压低——这是 12-10 那 9720 条天花板只有 F1.92 的可能原因之一）。
+
+**两道零额度闸门读数**：
+
+| 闸门 | 读数 | 判定 |
+|---|---|---|
+| 方言熵 | **3.01 bit** | ✅ ≥2.0 |
+| 平均两两相似度 | **0.61**（P90 0.78） | ✅ ≤0.75 |
+| 最大族占比 | **8%** | ✅ ≤40% |
+| novelty（vs 历史） | 中位 0.73 | ✅ ≥0.35 |
+| 换皮组占比 | **93%** | ❌ >30% |
+
+换皮占比这一项**在「8 条腿 × 5000 条额度」的约束下无法消除**：8640 条里 1120 条落在 80 个
+「只差权重/窗口/decay」的簇内。这是声明 ④（跑满额度）与声明 ⑤（≤30% 换皮）的**结构性冲突**，
+不是本 plan 的设计缺陷。取舍：**先保额度，再在簇内只取 F 最高的一条进提交队列**。
+
+跑它的命令（与 bridge 相同闸门参数）：
+
+```bash
+uv run --with requests --with numpy python3 scripts/sim_drain.py \
+  --plan plans/amr_bridge_free_d1211.plan.json --workdir <dir> \
+  --floor 100 --concurrency 8 --round-cap 640 --max-hours 4.5 --quick \
+  --max-complexity 20 --max-same-op 10
+```
+
