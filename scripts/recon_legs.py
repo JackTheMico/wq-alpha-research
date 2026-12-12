@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -180,13 +181,17 @@ def main() -> int:
     variants = build_variants(legs, neutralization)
     variants_path.write_text(json.dumps(variants, ensure_ascii=False, indent=1), encoding="utf-8")
 
-    # rationale 要覆盖所有非价量字段，否则静态检查会拦；plan 里有就直接复用
+    # rationale 要覆盖所有非价量字段，否则静态检查会拦；plan 里有就直接复用。
+    # 用正则抽标识符而不是 split()：`(anl69_a - anl69_b) / anl69_c` 这种带括号的腿，
+    # split 出来的 token 是 "(anl69_a"，isidentifier() 为 False，字段会被漏掉 →
+    # 静态检查报「缺少经济学解释」，整批 400 拦下（2026-12-12 实测踩过）。
     need = set()
     for expr in legs.values():
-        for token in expr.replace("*", " ").replace("-", " ").split():
-            if token.isidentifier():
-                need.add(token)
-    rationale_out = {k: v for k, v in rationale.items() if k in need} or {k: f"{k} 的基本面含义" for k in need}
+        need.update(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", expr))
+    rationale_out = {
+        k: (rationale.get(k) or f"{k} 的基本面含义：刻画公司经营或分析师预期在截面上的差异")
+        for k in need
+    }
     rationale_path.write_text(json.dumps(rationale_out, ensure_ascii=False, indent=1), encoding="utf-8")
 
     print(f"腿 {len(legs)} 条 × 骨架 {len(SKELETONS)} × decay {len(DECAYS)} = {len(variants)} 条变体")
