@@ -237,3 +237,61 @@ uv run --with requests --with numpy python3 scripts/sim_drain.py \
   --max-complexity 20 --max-same-op 10
 ```
 
+
+---
+
+## amr_bridge_dialects_d1212 —— 换方言，不换原子腿（2026-12-12）
+
+**触发条件**：`amr_bridge_free_d1211` 的 6246 条未跑变体按 640 条/轮约 3.3 小时耗尽，
+而当日额度窗口还有余量。按 §8.6.5 的优先级①（**换方言**）写这一份 —— 换结构指纹，
+不换信号源。
+
+### 1. 原子腿原样继承，零侦察成本
+
+8 条腿全部是 `free_d1211` 已跑通、已过静态检查的 free 腿（MS2/MS3/CF2/BP1/PB1/PS1/REV3/REV4），
+**没有任何新字段**，所以不需要跑 `recon_legs.py`（经验 121 只在引入新腿时才要求）。
+与 ACTIVE 170 字段池取差集：8 个字段全 free；`volume` / `close` / `returns` 虽在 ACTIVE 池里，
+但属 `static_check.py` 的 `BASE_PRICE_FIELDS` 豁免集，不会被拦。
+
+### 2. 15 个骨架 × 4 个 wrapper = 方言而非参数
+
+| 方言 | 骨架 | 结构含义 |
+|---|---|---|
+| `GATE` | `G1VOL` / `G2VR` / `X1XINT` | `trade_when` 门控，改的是**持仓时点**（方言 C/H） |
+| `SPRD` | `S1MSPB` / `S2CFPS` / `S3REVCF` | 两个口径相减，消共同因子（方言 D） |
+| `ACC` | `A1ACC` / `A2ACCREV` | 二阶差分，看「变化的变化」（方言 G） |
+| `BUCK` | `B1BUCK` | 换分组维度 sector/subindustry（方言 F） |
+| `RES` | `R1RES` | 跨数据集残差：分析师修正 − 市净率（方言 A） |
+| `TSDR` | `T1TSDR` | 时序自残差，手写 `delta/(std+0.001)`（方言 B） |
+| `K` | `K1VALID` | `ts_corr` 信号-收益耦合（方言 K） |
+| `MIX` | `M1REV` / `M2MUL` / `M3RATIO` | 均值回归残差 / 乘法交互 / 比值（方言 D/H） |
+
+wrapper 层：`W0` 恒等、`WA` `ts_zscore(·,250)`、`WB` `group_zscore(·,industry)`、
+`WC` `trade_when(ts_delta(volume,5)>0,·,-1)`。
+
+### 3. 三道零额度闸门读数
+
+| 闸门 | 读数 | 判定 |
+|---|---|---|
+| 展开规模 | **3072** 条（原始 4096，复杂度拦截 1024） | ✅ ≥3000 |
+| 方言熵 | **4.66 bit** | ✅ ≥2.0 |
+| 平均两两相似度 | **0.50**（P90 0.82） | ✅ ≤0.75 |
+| 最大族占比 | **8%** | ✅ ≤40% |
+| novelty（vs 历史） | 单条中位 0.67 | ✅ ≥0.35 |
+| 换皮组占比 | **100%**（160 组 / 3072） | ❌ >30% |
+
+**换皮 100% 的口径真相**（比 `free_d1211` 的 93% 更极端，原因值得记下来）：
+`novelty_audit` 的「换皮组」按**结构指纹**聚类，而**窗口轴（W 8 档）不改变指纹** ——
+所以同一骨架的 8 个窗口天然落进同一组。这不代表"整批是一个 alpha"：
+批内方言熵 4.66 bit、两两相似度 0.50 说明结构面是散的。
+**结论：声明④（3000+ 铺量）与声明⑤（换皮 ≤30%）在"必须有窗口轴"时结构性互斥**，
+与 `free_d1211` 记录的是同一个冲突。取舍同前：**先保额度，簇内只取 F 最高的一条进提交队列**。
+
+### 4. 跑它的命令
+
+```bash
+uv run --with requests --with numpy python3 scripts/sim_drain.py \
+  --plan plans/amr_bridge_dialects_d1212.plan.json --workdir <dir> \
+  --floor 100 --concurrency 8 --round-cap 640 --max-hours 2 --quick \
+  --max-complexity 20 --max-same-op 10
+```
