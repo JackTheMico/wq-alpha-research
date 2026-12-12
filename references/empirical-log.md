@@ -1494,3 +1494,14 @@ EUR 新闻情绪族实测（INDUSTRY, d4, TOP2500）：
 
 沉淀：`scripts/stock_take.py`（三层筛 + 相关矩阵 + 贪心占位）、SKILL §8.3.1 与经验 72–76。
 详见 `references/candidates_2026-12-12_amr_stocktake.md`。
+
+### 2026-12-12 夜 · 主题面板实测：全局只有 AMR + ASI
+
+- 四区域 FULL 探针（USA/TOP3000、USA/TOP1000、EUR/TOP2500、ASI/MINVOL1M）的
+  `MATCHES_THEMES` **只出现 AMR/D1(x2.0) 与 ASI/D1 Power Pool(x1.0)**，USA / EUR 无任何主题。
+- AMR 主题累计倍率实测：`A1eLN8WE` = **2.6**（AMR/D1 2.0 + MODEL 1.6）、
+  `9q8l7Zkq` = **2.4**（2.0 + PV 1.4）—— 原则 43 的叠加在 AMR 确认。
+- **QUICK 不算主题**：QUICK 7 项 checks vs FULL 31 项；400 条 QUICK 记录里
+  `MATCHES_THEMES` 出现 **0** 次。⇒ 探主题必须 FULL，否则假阴性。
+- ASI/TOP2500 不可用，ASI 用 MINVOL1M。
+- 沉淀：SKILL 经验 77-79、ledger §21。

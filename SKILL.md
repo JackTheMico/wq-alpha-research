@@ -1255,6 +1255,12 @@ python scripts/preflight.py RREmY1Qe --json --skip-crowding
 
 76. **同簇内选哪一条，看「与已交 ACTIVE 的相关 + Margin + DD」，不看 F 的小数点**：F 2.01 / 2.00 / 1.99 的三条 p 族彼此相关 0.85–0.99，等于同一注；此时该交的是 SECTOR 版（与 55 条 ACTIVE 最大相关 0.49、Margin 39‱、TO 7.6%），而不是 F 略高但拥挤的那条。⇒ 簇内排序口径 = **独立性 × 成本覆盖**，F 只用来确认过线（阈值见原则 36）。
 
+77. **QUICK 模式不输出主题与金字塔检查，用它探主题必然假阴性**（2026-12-12 实测，两次独立验证）：同一 payload 跑 QUICK 只有 7 项 checks（`LOW_SHARPE` / `LOW_FITNESS` / `LOW_TURNOVER` / `HIGH_TURNOVER` / `CONCENTRATED_WEIGHT` / `LOW_SUB_UNIVERSE_SHARPE` / `LOW_2Y_SHARPE`），跑 FULL 有 31 项且**多出** `MATCHES_THEMES` / `MATCHES_PYRAMID` / `MATCHES_CLASSIFICATION` / `MATCHES_COMPETITION` / `CLUSTER_TEST` / `POOL_ORTHOGONAL` / `REVERSION_COMPONENT` / 全套 `HT_*` / `OSMOSIS_ALLOCATION`。实证：400 条 QUICK 记录里含 `MATCHES_THEMES` 的**为 0**。⇒ **要用探针看区域主题，必须 FULL**（QUICK 探针只能看 S/TO/子区/2年，看不到倍率）。`preflight.py --themes` 之所以能反推主题，靠的正是历史 FULL/ACTIVE alpha 的 checks。
+
+78. **主题面板是全局的、跨区域一起评估，所以「哪个区域有主题」可以用一条 FULL alpha 看全**：USA/TOP3000、USA/TOP1000、EUR/TOP2500、ASI/MINVOL1M 各跑一条最简 `rank(-1*ts_delta(close,5))` FULL，四者的 `MATCHES_THEMES` 都只出现 `AMR/D1 Theme`(WARNING) 与 `ASI/D1 Power Pool Dec`26`(WARNING/PENDING)，**USA 与 EUR 区域一条主题都没有**。也就是说 2026-12-12 的生效主题集合就 5 条：AMR/D1 ×2.0 + AMR/D1/MODEL ×1.6 + AMR/D1/PV ×1.4 + AMR/D1/INSIDERS ×1.3 + ASI/D1 Power Pool Dec`26 ×1.0。⇒ **「换区域提高可交条数」在主题倍率这一层是死路**：离开 AMR 就没有任何区域主题，只剩 ASI 的 ×1.0 Power Pool（且额外带子区/2Y 闸门）。
+
+79. **AMR 主题倍率的实测累计值 = 2.6**（原则 43「倍率可叠加」在 AMR 上的落地）：`MATCHES_THEMES` 的 PASS 项自带 `multiplier` 字段，`A1eLN8WE` 为 `2.6`（= AMR/D1 2.0 + AMR/D1/MODEL 1.6），`9q8l7Zkq` 为 `2.4`（= 2.0 + PV 1.4）。⇒ AMR 里选族的优先级排序由倍率决定：**hit 上 MODEL 金字塔（分析师预测类）比 PV 金字塔多 0.2 倍率，比 INSIDERS 多 0.3**；三个金字塔是否命中由字段所属数据集决定，所以「同样的表达力，优先选 analyst/model 族字段」。
+
 
 ---
 

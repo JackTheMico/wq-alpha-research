@@ -6027,3 +6027,35 @@ event inputs`）。这一族 692 个字段（预测离散度 stddev / 预测区�
 token 是 `"(a"`，`isidentifier()` 为 False → 字段被漏掉 → 静态检查整批 400 拦下。
 已改为正则 `[A-Za-z_][A-Za-z0-9_]*` 抽取，且 plan 里缺 rationale 时逐字段兜底（不再整体丢弃）。
 
+
+## §21 主题面板实测（2026-12-12 夜）：全局只有 AMR 与 ASI 两块，USA/EUR 无主题
+
+**做法**：主题面板无独立接口（`/themes` 404），唯一窗口是 alpha 的 `MATCHES_THEMES`。
+用一条最简 `rank(-1*ts_delta(close,5))` 在每个区域跑 **FULL**，读 checks 反推。
+探针 alpha：`Jjoowddn`(USA/TOP3000)、`blJJk996`(USA/TOP1000)、`akee60jx`(EUR/TOP2500)、
+`leEEOeOe`(ASI/MINVOL1M)。ASI/TOP2500 **不可用**（`Universe TOP2500 is not available for
+instrument type EQUITY and region ASI`），MINVOL1M 可用。
+
+**结果（四个区域的 MATCHES_THEMES 完全一致）**：
+
+| 主题 | 倍率 | 状态（对非 AMR alpha） |
+|---|---|---|
+| AMR/D1 Theme | x2.0 | WARNING |
+| AMR/D1/MODEL Pyramid | x1.6 | 仅 AMR alpha 上 PASS |
+| AMR/D1/PV Pyramid | x1.4 | 同上 |
+| AMR/D1/INSIDERS Pyramid | x1.3 | 同上 |
+| ASI/D1 Power Pool Dec'26 | x1.0 | WARNING / PENDING |
+
+⇒ **USA 与 EUR 当前一条注册主题都没有**。所谓「换区域换主题」在这一层不成立；
+离开 AMR 只剩 ASI 的 x1.0 Power Pool，而它额外带子区与 2Y 闸门。
+
+**倍率叠加在 AMR 的实测值**：`MATCHES_THEMES` 的 PASS 项自带累计 `multiplier` 字段 ——
+`A1eLN8WE` = **2.6**（2.0 + MODEL 1.6）、`9q8l7Zkq` = **2.4**（2.0 + PV 1.4）。
+原则 43 的「相加」在 AMR 上确认；三个金字塔之间按命中数累加。
+
+**工具陷阱（代价最大的一条）**：**QUICK 模式不输出主题/金字塔/分类/竞争/HT 等检查**。
+同一 payload：QUICK 只有 7 项 checks，FULL 有 31 项。400 条 QUICK 记录里含 `MATCHES_THEMES`
+的**为 0**。⇒ 用 QUICK 探针判断「某区域有没有主题」会得到**假阴性**，必须 FULL。
+（`preflight.py --themes` 能反推主题，靠的正是历史 FULL/ACTIVE alpha 的 checks。）
+
+**净产出**：SKILL 经验 77-79；本次探针用掉 6 次仿真（剩 3756），无提交（日限已满）。
