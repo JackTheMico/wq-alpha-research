@@ -1505,3 +1505,20 @@ EUR 新闻情绪族实测（INDUSTRY, d4, TOP2500）：
   `MATCHES_THEMES` 出现 **0** 次。⇒ 探主题必须 FULL，否则假阴性。
 - ASI/TOP2500 不可用，ASI 用 MINVOL1M。
 - 沉淀：SKILL 经验 77-79、ledger §21。
+
+### 2026-12-12 深夜 · 主题倍率开关修正为「数据集 ≤2」+ 分析师预期族发现
+
+- 从账户 1000 条 AMR 库存里按 `-is.fitness` 倒排，发现一整族**分析师预期估值** alpha：
+  `price_to_smartest_estimate_ratio_year2_revenue` + `global_percentile_score` +
+  `count_analyst_upward_revision_year_earnings_14d` + `expected_surprise_quarter_earnings`，
+  S2.2–2.4 / TO14–19% / **DD仅4–8%** —— 形态远好于 model31 价值族（DD11.6% 且 DD>Ret）。
+- 该族 12/14 拿到 **×3.6**（主主题 3.0 + MODEL 金字塔 1.6），确认主主题 3.0 的开关是
+  **数据集个数 ≤2**，不是"单数据集"；加 `close` 等 PV 字段会掉到 2.0+PV1.4=×2.4。
+- fitness 算术：`F=S·√(Ret/max(TO,0.125))`。这族 TO>12.5% 地板不生效，压换手直接提 F；
+  model31 族 TO<12.5% 地板生效，只能靠 S，所以两族的优化手段相反。
+- 两个参数陷阱：**truncation 在 AMR/TOP600 上被忽略**（0.04/0.06/0.08/0.10 结果逐位相同）；
+  **decay 在该族等比压 Ret 与 TO**，F 反降（1.90→1.82），与 model31 线相反。
+- `signed_power` 也是族相关：model31 上抬 Ret，分析师族上 Ret 恒 11.4% 而 S 单调降。
+- 当前最佳 ×3.6 候选：`W_A40` omRRg9jm（S2.19/F1.97/TO13.9%/DD6.4%/零FAIL）；
+  唯一 F≥2.0 的是 `M3_a3` 2r997g3x（F2.05）但倍率仅 2.6。
+- 明细见 `references/ledger.md` §22。

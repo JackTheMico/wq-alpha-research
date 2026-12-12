@@ -6059,3 +6059,181 @@ instrument type EQUITY and region ASI`），MINVOL1M 可用。
 （`preflight.py --themes` 能反推主题，靠的正是历史 FULL/ACTIVE alpha 的 checks。）
 
 **净产出**：SKILL 经验 77-79；本次探针用掉 6 次仿真（剩 3756），无提交（日限已满）。
+
+## §22 ★★★ 主主题 ×3.0 确认就是「单数据集」；顺带查清 PV 金字塔与两个参数陷阱（2026-12-12 深夜）
+
+### 22.1 结论（含一次自我纠错）
+
+本节初稿曾把规则写成"数据集个数 ≤2"，**那是错的**。错因：r8b 批看到 `M3_armR`
+（含 `mdl26_*` 字段）仍拿 ×3.6，就推断"两个数据集也允许"。用 `GET /data-fields/{id}`
+查归属后真相是——**那批"无前缀"字段全部属于 `model26`（Analyst Revisions）**：
+
+| 字段 | 归属数据集 |
+|---|---|
+| `price_to_smartest_estimate_ratio_year2_revenue` | **model26** |
+| `global_percentile_score` | **model26** |
+| `count_analyst_upward_revision_year_earnings_14d` | **model26** |
+| `expected_surprise_quarter_earnings` | **model26** |
+
+`mdl26_` 只是 model26 内部另一种命名前缀。所以 `M3_armR` 自始至终只用了 **1 个**数据集。
+**§21 的原结论"单数据集 → 主主题 3.0"是对的，不需要修正。**
+
+修正后的完整规则：
+
+1. **主主题 3.0 ⇐ 恰好 1 个数据集**；用到 ≥2 个就掉到 2.0。
+2. **MODEL Pyramid ×1.6 只要用了 model 系数据集（model26 / model31）就吃得到**，
+   与主主题独立；单数据集时合计 **×3.6**（当前理论最高）。
+3. **加任何 PV 字段（`close` / `open` / `volume` / `vwap`）会同时做两件事**：
+   把数据集数变成 2（主主题掉到 2.0）+ 触发 PV Pyramid ×1.4（顶掉 MODEL 1.6），
+   净效果 ×2.4，比 ×3.6 少三分之一。
+   ⇒ 反转/动量腿若必须有，用 model26 内部的价量变量（`mdl26_price_change_30`、
+   `mdl26_low_price_52`、`mdl26_chng_rltv_t_sp_600_30`），它们算在 model26 里，不掉倍率。
+
+对照实测（同一批，只换腿）：
+
+| alpha | 数据集 | 主主题 | 金字塔 | 合计 |
+|---|---|---|---|---|
+| `xAVRqQnJ` `wp3Lq1eY` `3q1zwx7Z` `M3_armR` `M3_pe2` `M3_r3` | 1 个（纯 model26） | **3.0** | MODEL 1.6 | **3.6** |
+| `M3_a3` `M3_a4` `V5_eps` | 2 个（+ anl39/anl10） | 2.0 | MODEL 1.6 | 2.6 |
+| `leEWKlw2` `QPO0nQWQ` 等 9 条 | 2 个（+ pv1 的 close） | 2.0 | **PV 1.4** | 2.4 |
+
+### 22.2 执行参数的两个反直觉结论（这两条是硬结论，不依赖上面的纠错）
+
+- **`truncation` 在 AMR/TOP600 上被平台忽略**：同一表达式分别设 0.04 / 0.06 / 0.08 / 0.10，
+  四条 alpha（不同 id）的 S/F/TO/Ret/DD **逐位完全相同**（S2.41 / F1.90 / TO18.9% / Ret11.7% / DD4.5%）。
+  不要再把 truncation 当旋钮。
+- **`decay` 在分析师族是等比压缩，不是单压换手**：decay 1→6 时
+  TO 18.9%→11.4%、Ret 11.7%→10.0%、S 2.41→2.03，**F 反而从 1.90 降到 1.82**。
+  与 model31 线（decay 4 只把 TO 3.8%→3.1% 而 S 不变）相反。
+  ⇒ decay 能否提 F 取决于族，必须先实测再调。
+
+### 22.3 fitness 的算术约束（决定该往哪儿使劲）
+
+`F = S · √(|Ret| / max(TO, 0.125))`，平台把换手下限锁在 12.5%。
+
+- **TO < 12.5%（地板生效）**：`F ≈ S × 0.95`（Ret≈11% 时）⇒ 想 F≥2.0 得 **S≈2.1**。
+  model31 价值族卡在这里（S1.62 ⇒ F1.53，且 DD11.6%>Ret11.2% 双重出局）。
+- **TO > 12.5%（地板不生效）**：`F = S·√(Ret/TO)` ⇒ **压 TO 直接提 F**。
+  分析师预期族 TO14–19% 落在这一段，压换手是主线。
+
+`W_A40` 系列的两个反例正好说明两条路径：
+- `W40_d3` 把 TO 从 13.9% 压到 12.4% → 一过 12.5% 地板立刻生效，F 从 1.97 跳到 **1.99**；
+  再换 INDUSTRY 中性化（`W40_ind`）→ **F2.01**。
+- `slowA` 把估值腿 backfill 拉到 120 天 → TO13.9% 但 S 升到 2.21 → F **2.00**。
+
+### 22.4 `signed_power` 的收益是族相关的，不能跨族外推
+
+- model31 价值族：`signed_power(rank(x), 4)` 抬 Ret 不降 S（P4 F1.53 > P1 F1.39）。
+- 分析师预期族：`signed_power` **Ret 一格不动（恒 11.4%），S 单调下滑**
+  （P3 2.31 → P4 2.23 → P6 2.06 → P8 1.92），F 从 1.90 掉到 1.47。
+  ⇒ 换族试 p 必须重测。
+
+### 22.5 ★★★ 但这族全线被 `LOW_DURATION` 拦住（本轮最重要的坏消息）
+
+分析师预期族那四个最强腿，**全部是 model26 于 2025-11 新增的字段，年龄仅 406 天**（<500 天阈值）。
+`preflight` 对 `W40_ind`(O0RRxjPp) 与 `slowA`(MPddLnRn) 都判：
+
+> `count_analyst_upward_revision_year_earnings_14d 上线约 406 天 < 500 天，提交时 LOW_DURATION 必拒`
+
+这解释了账户里那 999 条 F≈2.0 的未提交库存为什么一直躺着——**不是没价值，是过不了时长闸**。
+
+出路已定位：**model26 本身另有 386 个 ≥500 天字段**（1837d / 1686d 两批），按角色一一替换即可：
+
+| 角色 | 406 天新字段 | ≥500 天老替身（拥挤度 = alphaCount） |
+|---|---|---|
+| 估值 | `price_to_smartest_estimate_ratio_year2_revenue` | `mdl26_forward_pe_mean_fy2`(8) / `mdl26_median_historical_f12m_pe`(3) |
+| 惊喜 | `expected_surprise_quarter_earnings` | `mdl26_prsprise_f12m_earnings` / `mdl26_prsprise_fy2_earnings`(8) |
+| 修正 | `count_analyst_upward_revision_year_earnings_14d` | `mdl26_mstchg_pct_f12m_rnngs_90`(3) / `mdl26_nnlyst_rvsng_dwn_fq1_rnngs_30`(2) / `mdl26_arm_score_change_90`(4) |
+| 排名 | `global_percentile_score` | `mdl26_arm_arm_country_rank`(134) / `mdl26_smahistory_rank`(0) |
+
+全部仍在 model26 内 ⇒ **既保 ×3.6 又过时长闸**。第九轮（`r9`）已按此构建 14 条验证。
+
+### 22.6 本轮候选存档（均为 AMR·TOP600·d1）
+
+| alpha | S | F | TO | Ret | DD | 倍率 | 可提交性 |
+|---|---|---|---|---|---|---|---|
+| `W40_ind` O0RRxjPp | 2.12 | **2.01** | 12.4% | 11.2% | 5.3% | 3.6 | ❌ LOW_DURATION（406d 字段） |
+| `slowA` MPddLnRn | 2.21 | **2.00** | 13.9% | 11.4% | 6.5% | 3.6 | ❌ LOW_DURATION |
+| `W40_d3` 6XZZe0b5 | 2.12 | 1.99 | 12.4% | 11.0% | 6.7% | 3.6 | ❌ LOW_DURATION |
+| `W_A40` omRRg9jm | 2.19 | 1.97 | 13.9% | 11.3% | 6.4% | 3.6 | ❌ LOW_DURATION |
+| `M3_a3` 2r997g3x | 2.12 | 2.05 | 11.1% | 11.7% | 7.7% | 2.6 | ❌ LOW_DURATION + 倍率低 |
+| `D1` blJJqAbK | 2.41 | 1.90 | 18.9% | 11.7% | 4.5% | 3.6 | ❌ LOW_DURATION |
+
+⇒ 形态已够好（DD 全部 < Ret，S 2.1–2.4），**唯一缺口是字段年龄**。第九轮全部改用老字段。
+
+
+## §23 ★★★ 第一个「F≥2.0 + ×3.6 + preflight GO」候选诞生（2026-12-12 深夜，r9–r12）
+
+### 23.1 主线：新字段被 LOW_DURATION 拦住 → 老字段替换 → 强度掉了再补回来
+
+§22.5 定位到阻塞是「分析师预期族四腿全是 model26 的 406 天新字段」。r9 把四腿全换成
+model26 的 ≥500 天老字段（1837d/1686d），结果是**倍率保住 ×3.6，但强度大幅下滑**：
+
+| 构建 | S | F | TO | Ret | DD | 倍率 |
+|---|---|---|---|---|---|---|
+| `O_base` qMOONxxO（老四腿，SUBINDUSTRY） | 1.64 | 1.35 | 11.8% | 8.4% | 10.8% | 3.6 |
+| `O_up` 2r99pwjY（修正腿换"上调分析师人数"） | **1.99** | 1.62 | 14.7% | 9.7% | 7.6% | 3.6 |
+| `O_sr` j2oo6pe5（排名腿换 `smahistory_rank`） | 0.98 | 0.67 | 12.8% | 6.0% | 14.0% | 3.6 |
+| `O_peh` akee1bxR（估值腿换历史 PE 中位数） | 1.19 | 0.88 | 11.0% | 6.9% | 17.2% | 3.6 |
+
+**结论**：老替身里只有修正腿 `mdl26_nnlyst_rvsng_p_fq1_rnngs_30`（30 日上调财季盈利预测的分析师人数）
+还真有信号，其余老腿（历史 PE 中位数、smahistory_rank）几乎无信号。
+新字段的强度无法用老字段复现 —— 这是硬事实，只能接受强度损失后用结构补。
+
+### 23.2 补强度的两条腿：INDUSTRY 中性化 + 五腿
+
+r10/r11 在 `O_up` 基础上扫：
+- **INDUSTRY 中性化明显优于 SUBINDUSTRY**（同结构 `U_base` F1.68 → `U_ind` **F1.92**），
+  与分析师新字段族上 SUBINDUSTRY 更优相反 ⇒ 中性化的优劣取决于字段而不是习惯。
+- **加第 5 腿（`mdl26_median_historical_f12m_pe`）把 TO 压到 12.4%、F 抬到 2.04**。
+- **p 集中禁用**：`I_5_p3` 能把 F 推到 **2.12**（S2.23/DD6.9%），但**挂 `LOW_2Y_SHARPE`**；
+  `I_p2` 同样 F2.00 却挂 LOW_2Y_SHARPE。⇒ 对"能提交"而言 p 是净负。
+- **decay 禁用**：本族等比压 Ret，F 反降（已见 §22.2）。
+
+### 23.3 达标候选（全部 AMR·TOP600·d1·INDUSTRY·decay0·trunc0.08）
+
+| alpha | S | F | TO | Ret | DD | 倍率 | preflight | 最大 PnL 相关(vs 55 ACTIVE) |
+|---|---|---|---|---|---|---|---|---|
+| **`I_5` YP887JMw** | 2.12 | **2.04** | 12.4% | 11.6% | 8.1% | **3.6** | **GO** | **+0.551** |
+| `F4_b` rK99OQXm | 2.10 | **2.03** | 12.6% | 11.7% | **7.1%** | **3.6** | **GO** | 见 corr2 |
+| `I_ps30` 1YOOwMwJ | 2.13 | **2.02** | 13.2% | 11.9% | 9.0% | **3.6** | **GO** | +0.522 |
+| `F5_a` omRRLQ7n | 2.09 | 2.00 | 12.4% | 11.4% | 7.3% | 3.6 | **GO** | 见 corr2 |
+
+四条 preflight `blockers=[]`、最年轻字段 1686 天、主题 3.0+1.6。**这是本账户第一批
+"质量线（F≥2.0）+ 最高倍率（×3.6）+ 可提交性（字段过时长闸）"三者齐备的 alpha。**
+与 55 条 ACTIVE 的最大日收益相关 0.52–0.55，远低于 0.7 上限，`SELF_CORRELATION` 预期可过。
+
+### 23.4 表达式（可直接复用）
+
+```text
+# I_5  YP887JMw  S2.12 F2.04 TO12.4% Ret11.6% DD8.1% x3.6
+0.2500*rank(ts_backfill(-1*mdl26_forward_pe_mean_fy2,10))
++ 0.2000*rank(ts_backfill(mdl26_prsprise_pct_f12m_earnings,10))
++ 0.2500*rank(ts_backfill(mdl26_nnlyst_rvsng_p_fq1_rnngs_30,10))
++ 0.1500*rank(ts_backfill(-1*mdl26_median_historical_f12m_pe,10))
++ 0.1500*rank(ts_backfill(mdl26_arm_arm_country_rank,10))
+# settings: AMR / TOP600 / delay1 / INDUSTRY / decay0 / truncation0.08 / nanHandling ON
+```
+
+```text
+# F4_b  rK99OQXm  S2.10 F2.03 TO12.6% Ret11.7% DD7.1% x3.6
+0.4000*rank(ts_backfill(-1*mdl26_forward_pe_mean_fy2,10))
++ 0.2000*rank(ts_backfill(mdl26_prsprise_pct_f12m_earnings,10))
++ 0.2500*rank(ts_backfill(mdl26_nnlyst_rvsng_p_fq1_rnngs_30,10))
++ 0.1500*rank(ts_backfill(mdl26_arm_arm_country_rank,10))
+# settings: AMR / TOP600 / delay1 / INDUSTRY / decay0 / truncation0.08 / nanHandling ON
+```
+
+### 23.5 两个新确认的坑
+
+1. **`mdl26_` 前缀不代表 model26 数据集**：`mdl26_sma_forward_pe_mean_fy1`、
+   `mdl26_ep_industry_percentile_fy1`、`mdl26_ep_yield_smartestimate_fy1` 换成它们后
+   倍率立刻从 3.6 掉到 2.6。选字段必须 `data_field(brain, fid)["dataset"]["id"]` 验归属。
+2. **同一个 `mdl26_forward_pe_mean_fy2` 在子批里"档位"会跳**：r10 的 `U_pe1`（换 fy1 版）
+   掉到 ×2.6，而 fy2 版一直是 ×3.6 ⇒ 同族不同变体的归属可能不同，逐个验。
+
+### 23.6 下一步
+
+- 提交窗口重置后优先提 `F4_b`（DD 7.1% 最稳）或 `I_5`（F 最高）。
+- 406 天那批新字段到 2027-03 满 500 天，届时 §22.5 那批 F2.0–2.05 的更强版本可直接启用。
+- 继续按「同数据集内换腿」挖 model26 其他角色，目标是 F≥2.2 且 ×3.6。

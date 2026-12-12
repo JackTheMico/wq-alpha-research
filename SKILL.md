@@ -2878,3 +2878,71 @@ python scripts/novelty_audit.py --variants v.json --min-novelty 0.35 \
     按 TO 从低到高、或按 S 从高到低挑，先做本地相关预筛，再决定要不要烧额度。
     注意 `GET /alphas` 单查询硬顶 1000 条（超出报 `Cannot display more than the first 1,000 alphas`）。
 
+183. **★★★ 主主题 ×3.0 的开关就是「单数据集」，PV 字段的代价是双重的（2026-12-12 深夜，含一次自我纠错）**：
+    轮次中途我曾把它写成"数据集个数 ≤2"，**那是错的**，一小时后自查推翻。错因与查法都值得记：
+    - 错因：看到 `M3_armR`（含 `mdl26_*` 字段）仍拿 ×3.6，就推断"两个数据集也允许"。
+    - 真相：`GET /data-fields/{id}` 查归属发现，那批"无前缀"字段
+      （`price_to_smartest_estimate_ratio_year2_revenue`、`global_percentile_score`、
+      `count_analyst_upward_revision_year_earnings_14d`、`expected_surprise_quarter_earnings`）
+      **全部属于 `model26`（Analyst Revisions）**。`mdl26_` 只是同一数据集内另一种命名前缀。
+      ⇒ `M3_armR` 自始至终只用 1 个数据集，§21 原结论"单数据集 → 3.0"一直是对的。
+    - 正确规则：**恰好 1 个数据集 → 主主题 3.0；≥2 个 → 2.0**。
+      MODEL Pyramid ×1.6 只要用 model 系数据集就吃得到 ⇒ 单数据集合计 **×3.6（当前天花板）**。
+    - **PV 字段的代价是双重的**：用 `close`/`open`/`volume`/`vwap` 会
+      ① 让数据集数变成 2 → 主主题掉 2.0；② 触发 PV Pyramid ×1.4 **顶掉** MODEL 1.6。
+      净效果 ×2.4，比 ×3.6 少三分之一。反转/动量腿要用 model26 内部价量变量
+      （`mdl26_price_change_30`、`mdl26_low_price_52`、`mdl26_chng_rltv_t_sp_600_30`）。
+    完整对照表见 `references/ledger.md` §22.1。
+
+184. **★★★ 字段前缀完全不代表数据集归属，选字段前必须查 `dataset`（2026-12-12）**：
+    实测反例：`mdl26_sma_forward_pe_mean_fy1`、`mdl26_ep_industry_percentile_fy1`、
+    `mdl26_ep_yield_smartestimate_fy1` 三个字段**挂着 `mdl26_` 前缀却不属于 model26**，
+    换成它们后主题倍率立刻从 **×3.6 掉到 ×2.6**（数据集变 2 个）。
+    查法：`from wq_api import data_field; data_field(brain, fid)["dataset"]["id"]`。
+    ⇒ **凡是靠"单数据集"吃 ×3.0 的方案，落地前必须逐个字段验归属**，不能看前缀拍板。
+
+185. **★★★ `truncation` 在 AMR/TOP600 上被平台完全忽略（2026-12-12）**：
+    同一表达式分别设 0.04 / 0.06 / 0.08 / 0.10，四条 alpha（id 各不相同）的
+    S/F/TO/Ret/DD **逐位完全相同**（S2.41 / F1.90 / TO18.9% / Ret11.7% / DD4.5%，
+    对应 `rK99l8Rj` / `kqvv09Nz` / `blast` / `ZYggnNa1`）。
+    ⇒ 不要再用 truncation 当旋钮烧额度；要调仓位分布就调表达式本身。
+
+186. **★★★ fitness 的算术决定了优化方向：地板生效与否，手段完全相反（2026-12-12）**：
+    `F = S · √(|Ret| / max(TO, 0.125))`，平台换手下限锁 12.5%。
+    - **TO < 12.5%（地板生效）**：`F ≈ S·√(Ret/0.125)` ≈ `S×0.95`（Ret≈11%）
+      ⇒ 只能靠 **S**。model31 价值族卡死在这里（S1.62 ⇒ F1.53，且 DD11.6%>Ret11.2%）。
+    - **TO > 12.5%（地板不生效）**：`F = S·√(Ret/TO)` ⇒ **压 TO 直接提 F**。
+      分析师预期族 TO14–19% 落在这段。
+    - 现成例子（同一族，只动执行参数）：`W40_d3` 把 TO 13.9%→12.4%，一过 12.5%
+      地板立刻生效，F 从 1.97 跳到 1.99；再换 INDUSTRY 中性化得 `W40_ind` **F2.01**。
+      `slowA` 把估值腿 backfill 拉到 120 天，TO13.9% 但 S 升到 2.21 → **F2.00**。
+    ⇒ **先算 TO 站在地板哪一侧，再决定是"提 S"还是"压 TO"**，别一上来就调参数。
+
+187. **★★ `decay` 与 `signed_power` 的收益都是"族相关"的，禁止跨族外推（2026-12-12）**：
+    - `decay`：model31 价值族上 decay 4 只把 TO 3.8%→3.1% 而 S 不变；
+      分析师预期族上 decay 1→6 是**等比压缩**（TO19%→11%，Ret11.7%→10.0%，S2.41→2.03），
+      **F 反而从 1.90 降到 1.82**。
+    - `signed_power`：model31 上抬 Ret 不降 S（P4 F1.53 > P1 F1.39）；
+      分析师预期族上 **Ret 恒 11.4% 不动，S 单调下滑**（P3 2.31→P4 2.23→P6 2.06→P8 1.92）。
+    - 但 p 集中确实能提 F 到 2.12（`7833jM6Z`），代价是 **挂 `LOW_2Y_SHARPE`**
+      ⇒ 对"能提交"而言 p 集中是净负，慎用。
+    ⇒ 换族必须重测这两项，引用旧结论会白烧额度。
+
+188. **★★★ 新数据集字段会被 `LOW_DURATION` 整族拦住 —— 用同数据集"老兄弟"替换（2026-12-12，本轮最大转折）**：
+    分析师预期族那四个最强腿，**全是 model26 于 2025-11 新增的字段，年龄仅 406 天**（阈值 500 天）。
+    这让 `W40_ind`(F2.01)、`slowA`(F2.00) 这类本来 preflight 漂亮的候选全部 `NO-GO`：
+    `count_analyst_upward_revision_year_earnings_14d 上线约 406 天 < 500 天，提交时 LOW_DURATION 必拒`。
+    这也解释了经验 182 里那批"F≈2.0 却一直躺着"的库存——**不是没价值，是过不了时长闸**。
+    出路（已验证可行）：**model26 内部另有 386 个 ≥500 天字段**（1837d / 1686d 两批），
+    按角色一一替换，既保单数据集 ×3.6 又过时长闸：
+
+    | 角色 | 406 天新字段 | ≥500 天老替身（括号=alphaCount） |
+    |---|---|---|
+    | 估值 | `price_to_smartest_estimate_ratio_year2_revenue` | `mdl26_forward_pe_mean_fy2`(8) / `mdl26_median_historical_f12m_pe`(3) |
+    | 惊喜 | `expected_surprise_quarter_earnings` | `mdl26_prsprise_pct_f12m_earnings`(5) / `mdl26_prsprise_f12m_earnings` |
+    | 修正 | `count_analyst_upward_revision_year_earnings_14d` | `mdl26_nnlyst_rvsng_p_fq1_rnngs_30`(2) ← **唯一有强度的老腿** |
+    | 排名 | `global_percentile_score` | `mdl26_arm_arm_country_rank`(134) / `mdl26_arm_arm_global_rank`(35) |
+
+    替换后强度会掉（S2.41→2.12），但配合 INDUSTRY 中性化 + 五腿可以补回来：
+    **`I_5` YP887JMw：S2.12 / F2.04 / TO12.4% / Ret11.6% / DD8.1% / ×3.6 / preflight GO /
+    与 55 条 ACTIVE 最大 PnL 相关仅 +0.551** —— 这是本轮唯一"质量+倍率+可提交"三者齐备的候选。
