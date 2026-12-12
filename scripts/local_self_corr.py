@@ -1,7 +1,11 @@
 # -*- coding: utf-8 -*-
-"""通用本地 SELF 预筛：对全部 AMR ACTIVE 算日收益最大相关（平台 ≈ 本地 + 0.011）。
+"""通用本地 SELF 预筛：对全部 AMR ACTIVE 算日收益最大相关（平台 ≈ 本地 + 0.086）。
 
-用法：python corr_gen.py <results.json> <out.json> [min_sharpe]
+⚠️ 标定是 **+0.086**（SKILL 原则 46，EUR/TOPCS1600 实测：本地 0.658→平台 0.7408、
+本地 0.586→平台 0.6754）。旧版本这里写 +0.011，低估 5.5 倍，按它选点必被拒。
+⇒ 安全线是本地 **est ≤ 0.614**（平台 0.7 − 0.086）。
+
+用法：python scripts/local_self_corr.py <results.json> <out.json> [min_sharpe]
 """
 import json
 import sys
@@ -74,7 +78,7 @@ for r in cands:
     m = r["metrics"]
     row = {"name": r["name"], "aid": r["alpha_id"], "S": m["sharpe"],
            "F": m.get("fitness"), "TO": m.get("turnover"), "Ret": m.get("returns"),
-           "max": top[1], "est": top[1] + 0.011, "by": by,
+           "max": top[1], "est": top[1] + 0.086, "by": by,
            "expression": r["expression"],
            "settings": (r.get("payload") or {}).get("settings")}
     out.append(row)
@@ -84,8 +88,8 @@ for r in cands:
 
 out.sort(key=lambda x: x["max"])
 json.dump(out, open(dst, "w"), indent=1, ensure_ascii=False)
-print("\n按相关性升序（est<=0.60 视为安全）：")
+print("\n按相关性升序（est<=0.614 视为安全，= 平台 0.7 − 0.086）：")
 for x in out:
-    flag = "OK " if x["est"] <= 0.60 else "RISK"
+    flag = "OK " if x["est"] <= 0.614 else "RISK"
     print("  %s %-16s S%.2f F%.2f TO%.1f%% est%.3f" % (
         flag, x["name"], x["S"], x["F"] or 0, (x["TO"] or 0) * 100, x["est"]))
