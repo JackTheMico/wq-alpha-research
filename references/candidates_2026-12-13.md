@@ -116,3 +116,55 @@ settings：AMR / TOP600 / delay=1 / decay=0 / INDUSTRY / truncation=0.08
 | `leEG95ol` | 0.7296 | 2.18 | 2.14 | 12.4% | **6.1%** | PROD 超线，不可交 |
 
 > 后续同族版本会同时撞 self 与 prod。提交前**两个端点都要读**。
+
+
+---
+
+## 上线记录（2026-12-13 傍晚，§29）
+
+**已提交并 ACTIVE：`P0xKQGwL`** —— `dateSubmitted=2026-12-13T04:42:13-05:00`（北京 17:42）
+
+```
+0.2600*signed_power(rank(ts_backfill(-1*mdl26_forward_pe_mean_fy2,10)), 3)
++ 0.1800*rank(ts_backfill(mdl26_prsprise_f12m_earnings,10))
++ 0.1800*rank(ts_backfill(mdl26_nnlyst_rvsng_p_fq1_rnngs_30,10))
++ 0.1400*rank(ts_backfill(mdl26_arm_arm_country_rank,10))
++ 0.1200*rank(ts_backfill(star_arm_score,10))
++ 0.1200*rank(ts_backfill(star_arm_rec_nup_30,10))
+```
+
+AMR / TOP600 / d1 / SUBINDUSTRY / trunc 0.08 / decay 0
+
+| 指标 | 值 |
+|---|---|
+| Sharpe | 2.17 |
+| Fitness | **1.81**（低于自设 2.0 线，见下方说明） |
+| Turnover | 15.20% |
+| Returns | 10.59% |
+| Drawdown | 7.03% |
+| Margin | 13.9‱ |
+| Σ倍率 | ×3.6（AMR/D1 ×3.0 + MODEL Pyramid ×1.6，按当期口径） |
+| 本地 max 相关 | 0.695（vRZ6qQ9Q） |
+| **PROD 真值** | **0.6645 PASS** |
+| self / prod（上线后） | 0.6645 / 0.6645 |
+| FAIL | 无 |
+
+**为什么交 F1.81 而不是 F≥2.0**：今天所有 `F≥2.0` 的条目，要么 PROD 0.89–0.97（同族自占位），
+要么依赖 2025-11 新字段（407 天 < 500 天）。`F≥2.0` 与 `PROD<0.7` 在 AMR 当前没有交集，
+用户当轮显式要求当天必须交一条 ⇒ 按 SKILL 7.5 第 3 级降级提交。**这是折中，不是新标准。**
+
+### 已作废：r26 那三条（等 2027-03 复活）
+
+`rK981bxJ`（F2.04 / QF5.30 / PROD **0.6706 PASS**）、`leE1LAo2`（F2.02）、`2r9e1vYY`（F2.01）
+全部死于「最年轻字段 407 天 < 500 天」。它们混的
+`market_to_sales_ratio_last_quarter`、`global_percentile_rank_score` 等属于 2025-11-01 那批，
+**2027-03 满 500 天后直接复测即可**（PROD 端点会随时间变化，需重读）。
+
+### 今天否证的方向（不要重烧）
+
+| 方向 | 结果 |
+|---|---|
+| r23 跨语义族（6 个语义，零/单估值腿） | F 全线 ≤1.63，且相关仍 0.72+（估值腿才是相关载体） |
+| `Wj3V3pwx` 族改压缩（PS p=2/3、加权、加应计腿） | F 到 2.04，但与基座相关 0.965–1.000，必拦 |
+| `KPv77E8x` 族外层压缩回撤（p14→3/2/线性） | F 1.82 封顶，相关 0.83，必拦 |
+| r27 `star_arm` 各分项单独加权（营收/盈利/评级/7日/次要） | F 1.36–1.70，不如 `star_arm_score` + `rec_nup_30` 组合（1.81） |
