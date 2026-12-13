@@ -51,10 +51,17 @@ PROD_CACHE = SKILL_DIR / ".prod_corr_cache.json"
 
 # ---------------------------------------------------------------- PROD 缓存
 def load_prod_cache() -> dict[str, float]:
-    """已实测的 PROD 真值（按 alpha_id 记）。提交被 PROD 拦下后也应写进来。"""
+    """**只缓存 FAIL 值**（≥0.7）的实测 PROD。
+
+    为什么不缓存 PASS：PROD 是「与平台生产池的最大相关」，而生产池只会变多
+    （每交一条自己的 alpha 也进池），所以该值**单调不降**。缓存一个 0.66 的 PASS，
+    几小时后可能已经 0.97（2026-12-13 实测：wp3Px8Kd 0.6591 → 0.9684，同族被自己顶高）。
+    ⇒ 只有「≥0.7」这个判决是安全可复用的，PASS 一律重测。
+    """
     try:
         data = json.loads(PROD_CACHE.read_text(encoding="utf-8"))
-        return {k: float(v) for k, v in data.items() if isinstance(v, (int, float))}
+        return {k: float(v) for k, v in data.items()
+                if isinstance(v, (int, float)) and float(v) >= PROD_LIMIT}
     except Exception:
         return {}
 
@@ -339,7 +346,8 @@ def main() -> int:
             cached = cache.get(r["alpha_id"])
             v = cached if cached is not None else read_prod(brain, r["alpha_id"])
             prod[r["alpha_id"]] = v
-            if v is not None and cached is None:
+            # 只落盘 FAIL（PASS 会随时间失效，见 load_prod_cache 注释）
+            if v is not None and cached is None and v >= PROD_LIMIT:
                 cache[r["alpha_id"]] = v
                 save_prod_cache(cache)
             if v is not None and v < PROD_LIMIT:
