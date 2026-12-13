@@ -82,3 +82,37 @@ nanHandling=ON`。字段全属 `model26`，最年轻 1686 天，preflight 全部
 
 注意：这几条彼此结构高度相似，PnL 相关会很高，**不宜在同一天连续提交**，
 建议按日分散，并优先与账户已有 ACTIVE 的低相关者搭配。
+
+---
+
+## 提交结果（2026-12-13 12:54）
+
+| alpha | 状态 | PROD | self | 备注 |
+|---|---|---|---|---|
+| `MPdznql6` | 被拒 | 0.7271 | — | 未耗额度，本族全部撞 PROD |
+| **`vRZ6qQ9Q`** | **ACTIVE** | **0.6784** | 0.5349 | 加相对基准反转腿后破局 |
+
+### 已上线：`vRZ6qQ9Q`
+
+```text
+0.2340*signed_power(rank(ts_backfill(-1*mdl26_forward_pe_mean_fy2,10)), 3)
++ 0.1710*rank(ts_backfill(mdl26_prsprise_pct_f12m_earnings,10))
++ 0.0360*rank(ts_backfill(mdl26_prsprise_pct_f12m_revenue,10))
++ 0.2070*rank(ts_backfill(mdl26_nnlyst_rvsng_p_fq1_rnngs_30,10))
++ 0.1260*signed_power(rank(ts_backfill(-1*mdl26_median_historical_f12m_pe,10)), 3)
++ 0.1260*signed_power(rank(ts_backfill(mdl26_arm_arm_country_rank,10)), 1.5)
++ 0.1000*rank(-1*ts_backfill(mdl26_chng_rltv_t_cntry_bnchmrk_30,10))
+```
+
+settings：AMR / TOP600 / delay=1 / decay=0 / INDUSTRY / truncation=0.08
+指标：S **2.40** / F **2.23** / Ret 13.80% / TO 15.95% / DD 6.62% / Margin 17.3‱ / ×3.6
+
+### 下一个提交窗口的备选
+
+| alpha | PROD | S | F | TO | DD | 签名 |
+|---|---|---|---|---|---|---|
+| `wp3Px8Kd` | **0.6591** | 2.18 | 2.12 | 13.5% | 7.2% | 平滑反转腿，低换手 |
+| `58rebX9M` | 待测 | 2.24 | 2.06 | 15.7% | 7.3% | 绝对动量反转 |
+| `leEG95ol` | 0.7296 | 2.18 | 2.14 | 12.4% | **6.1%** | PROD 超线，不可交 |
+
+> 后续同族版本会同时撞 self 与 prod。提交前**两个端点都要读**。
