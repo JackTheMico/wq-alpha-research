@@ -168,3 +168,46 @@ AMR / TOP600 / d1 / SUBINDUSTRY / trunc 0.08 / decay 0
 | `Wj3V3pwx` 族改压缩（PS p=2/3、加权、加应计腿） | F 到 2.04，但与基座相关 0.965–1.000，必拦 |
 | `KPv77E8x` 族外层压缩回撤（p14→3/2/线性） | F 1.82 封顶，相关 0.83，必拦 |
 | r27 `star_arm` 各分项单独加权（营收/盈利/评级/7日/次要） | F 1.36–1.70，不如 `star_arm_score` + `rec_nup_30` 组合（1.81） |
+
+## 下一窗口（ET 2026-12-14，北京 12-14 13:00 重置）—— 唯一一条合规候选
+
+今天 21:40 把候选池按族重新扫了一遍（`scan_all.py`：本目录 + `d1212c` 共 80 条 F≥2.0 零 FAIL），
+结论是 **AMR 的 PROD 分族而不是分结构**。mdl26 分析师修正族 66 条已被自身 12 条 ACTIVE 顶到
+0.93–0.98；mdl31_a1 基本面估值族只有 0.57–0.70。详账本 §30。
+
+### ① 明日首选 `e7NNnk96`（QF 5.38，全池最高）
+
+```
+signed_power(rank(rank(ts_backfill(-1*mdl31_a1_pricesales_last_qtr,10))
+  + 0.5*rank(ts_backfill(-1*mdl31_a1_pb_prior_y,10))
+  + rank(ts_backfill(mdl31_a1_gm_pct_last_qtr - mdl31_a1_gm_pct_prior_qtr,10))
+        * rank(ts_backfill(mdl26_mstchg_pct_f12m_rnngs_60,10))), 8)
+```
+设置：AMR / TOP600 / d1 / **SECTOR** / trunc 0.08 / decay 0 / nanHandling OFF
+
+| 指标 | 值 |
+|---|---|
+| Sharpe | 1.88 |
+| Fitness | **2.07** |
+| Turnover | 7.39% |
+| Returns | 15.16% |
+| Drawdown | 10.79% |
+| Margin | 41.0‱ |
+| Σ倍率 | ×2.6（AMR/D1 ×2.0 + MODEL Pyramid ×1.6，当期口径） |
+| FAIL | 无 |
+| **PROD 真值（21:48 测）** | **0.6941 PASS，余量仅 0.0059** |
+
+### ② 顺延 `A1eLN8WE`（QF 5.23 / F 2.01 / PROD 0.6978，余量 0.0022）
+
+与 ① 本地相关 **0.9793** ⇒ 同一注。仅当 ① 提交前 PROD 已 ≥0.7 时顶上。
+
+### ③ 再顺延 `P0xPg6WE`（QF 4.81 / F 1.85 / PROD 0.5677，余量 0.132）
+
+与 ① 相关 ≈0.84，交 ① 后大概率翻过 0.7。F 1.85 低于质量线，动它必须走 7.5 第 3 级降级并记录。
+
+### 不要动的
+
+- 66 条 mdl26 同族（`MPdznql6` 0.9390 / `58rebX9M` 0.9759 / `9q8m1zZ1` 0.9838）——已死。
+- `P0x772KJ`（F 2.01，与 `A1eLN8WE` 本地相关仅 **0.225**）PROD **0.9637** —— 反证「本地低相关
+  ≠ PROD 低」，PROD 对照的是平台全库。
+- r26/r27 那 5 条新字段候选（408 天）——2027-03 解锁。
