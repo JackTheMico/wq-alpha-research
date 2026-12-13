@@ -10,6 +10,7 @@ batch_submit_results.json
 simulation_cache*.jsonl
 .active_fields_cache.json
 low_alpha_fields.json
+.prod_corr_cache.json
 *_results.json
 scripts/_*_results.json
 .pytest_cache/

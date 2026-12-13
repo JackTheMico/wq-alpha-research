@@ -334,9 +334,11 @@ GET /alphas/<id>/recordsets/<name>     # 取具体记录集
 
 ### 7.7 提交与二次确认
 
-> ⚠️ **提交前必须先过"显式授权 + 每日 1 条配额"**（见文首硬性声明）。
-> 统一入口：`python scripts/submit_one.py <alpha_id> --do-submit [--pool-size N]`，
-> 脚本内置当日配额校验（`dateSubmitted` 按 `Asia/Shanghai` 自然日计数），满额直接拒绝提交。
+> ⚠️ **提交前必须先过「显式授权 + 每日 1 条配额」**（见文首硬性声明 ③），且要先证明「这条是当期质量最优」（硬性声明 ⑦）。
+> 统一入口：`python scripts/submit_one.py <alpha_id> --do-submit`，
+> 脚本内置当日配额校验（`dateSubmitted` 按 **`America/New_York` 日期**计数，BRAIN 日界 = 北京时间 13:00；旧版按 `Asia/Shanghai` 是错的），满额直接拒绝提交。
+> 同日多条只能走 `submit_alpha.py --force-daily-limit`（需用户当轮显式授权）；旧 `--pool-size` 已废弃。
+> 提交前先跑 `python scripts/pick_best.py <候选...> --prod` 做质量排序与 PROD 预筛。
 > **禁止**绕过该脚本直接 `POST /alphas/{id}/submit` 去探测相关性。
 
 ```python

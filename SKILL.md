@@ -84,7 +84,9 @@ python scripts/recommend_fields.py --region <region> --universe <universe>
    任何超出 1 条/天的动作，必须由**用户在当轮对话里显式说"今天再提交一条"**，
    并在命令里显式加 `--force-daily-limit`（脚本默认拒绝）。
 3. **计数口径**：提交前先按 `dateSubmitted` 的 EST 日期部分统计"今日已提交条数"，满额即停，不得跨日预支。
-4. **交互要求**：每次提交前把候选清单（alpha_id / S / F / TO / 自相关）与"今日剩余额度"报给用户确认，提交后回报判定结果。
+4. **交互要求**：每次提交前把**质量排序表**（`pick_best.py` 输出：QF / F / S / TO / Margin / DD / 倍率 / 是否入池）
+   与"今日剩余额度"报给用户确认，并说明**为什么第一条是最优**；提交后回报判定结果。
+   只报一条候选、不报它排第几 = 无法证明这是当期最优（硬性声明 ⑦）。
 5. **机器闸门（不可绕过）**：`scripts/submit_alpha.py` 在发出任何提交请求前先跑 `today_submissions()`，
    满额直接 `sys.exit(3)`；读不到今日提交数时 `sys.exit(2)` 保守中止。
    **禁止绕过该脚本直接 `POST /alphas/{id}/submit`**，也禁止为"省事"临时改写闸门。
@@ -220,6 +222,71 @@ python scripts/novelty_audit.py --variants v.json --min-novelty 0.35 \
 
 ---
 
+## ⚠️ 硬性声明 ⑦：提交必须交「当期质量最高的一条」（2026-12-13 新增）
+
+**提交额度是 1 条/天，所以真正的问题从来不是「手上这条能不能交」，而是「池里哪一条最值这一刀」。**
+**质量优先于数量：宁可空一天，也不要用稀缺额度交一条平庸的 alpha。**
+
+### 7.1 入池资格（硬门槛，任一不满足即淘汰，不许「先交上去看」）
+
+| 项 | 门槛 | 说明 |
+|---|---|---|
+| Fitness | **≥ 2.0** | 平台线 1.0 只是「允许交」，低质量会拉低 Value Factor |
+| Margin | **≥ 10‱**（0.001） | 收益盖不住手续费 |
+| Drawdown | **≤ Returns** | `DD > Ret` 的形态本身就是负贡献 |
+| IS checks | **零 FAIL**（ladder 类 `WARNING` 且 `value < limit` 同样算 FAIL） | |
+| 字段年龄 | 最年轻字段 **≥ 500 天** | 否则提交必 `LOW_DURATION` |
+| 主题 | **至少命中一个 PASS 主题**（拿得到 multiplier）。同一 alpha 上那些作用域不符的 `WARNING`/`PENDING` 主题条不影响判定——AMR 账户每个 alpha 都会带一条 ASI Power Pool 的 WARNING |
+
+### 7.2 排序：唯一允许的选优方式
+
+**质量分 `QF = Fitness × Σ主题倍率`** —— 倍率直接放大该 alpha 对组合的贡献，而且**带时限**，所以必须进分子。
+
+排序键，**严格按顺序逐级比较，不得跳级**：
+
+1. `QF` 降序
+2. `Fitness` 降序（同 QF 时选裸质量高者：倍率会到期，F 不会）
+3. `Margin` 降序
+4. `DD / Returns` 升序
+5. 算子数升序（同读数取短，接硬性声明 ⑥）
+
+**提交的必须是排序第一。** 若因 `PROD_CORRELATION` 顺延到第二/第三，必须把「顺延了几位 + 各条 PROD 实测值」写进提交记录。
+
+**禁止用下列任一理由选条**：先跑出来的、PROD 最低的、表达式最短的、字段最新的、上一轮最熟悉的那条。
+
+### 7.3 PROD 是资格，不是指标
+
+`PROD_CORRELATION` 只决定「能不能交」，**不参与质量排序**。顺序永远是：
+
+```
+按 QF 排序 → 取前 N（默认 5）→ 逐条读 GET /alphas/{id}/correlations/prod
+            → 取「排序最靠前 且 PROD < 0.7」的那条
+```
+
+**严禁为了让 PROD 好看而交一条 QF 明显更低的 alpha** —— 那是拿稀缺额度换一次不撞线，不是换质量。
+
+### 7.4 没有合格候选 ⇒ 当天不交
+
+池里没有任何一条同时满足 7.1 全部门槛 **且** PROD < 0.7 时，**当天不提交**，继续挖。
+额度不累积，但「交了一条平庸的」代价是长期的（拉低 Value Factor，并与后续候选互相占位）。
+
+### 7.5 机器闸门
+
+```bash
+python scripts/pick_best.py <alpha_id...>                    # 排序 + 推荐 + 顺延建议
+python scripts/pick_best.py --from-json r22.results.json     # 从批次结果里直接排序
+```
+
+- `pick_best.py` 输出**入池资格 / QF 排序表 / 推荐提交对象 / 若第一条 PROD 不过时的顺延顺序**，
+  它是 §8.2 的唯一执行入口。
+- `submit_one.py` 内置 `F≥2.0 / Margin≥10‱ / DD≤Ret` 质量闸门。`--no-quality` 仅当
+  **该族 F 结构性到不了 2.0**（例如 `TO<5%` ⇒ `F≈S×0.94`）**且用户当轮显式同意**时才可用；
+  用后必须在 ledger 记下「为何允许低于质量线」。
+
+违背本条 = 用 1/1 的额度换了一条本可以更好的 alpha，属可避免的损失。
+
+---
+
 ## 0. 路由表（先看这里）
 
 | 你要做什么 | 去哪 |
@@ -249,6 +316,7 @@ python scripts/novelty_audit.py --variants v.json --min-novelty 0.35 \
 | 某条 IS 检查 FAIL 不懂含义 | `references/checks.md` |
 | 写 API 调用 / 分页 / 轮询 | `references/api.md` |
 | 套模板、要模板全文、一致性门槛代码 | `references/templates-core.md` |
+| **⚠️ 提交时「该交哪一条」——必须质量择优** | `python scripts/pick_best.py <id...>` → **硬性声明 ⑦** + §8.2 |
 | 提交前逐项自检 | 本文件 §9 |
 | 历史实证与推理过程 | `references/empirical-log.md`（叙述；结论查 ledger） |
 
@@ -505,13 +573,25 @@ resp = session.post("https://api.worldquantbrain.com/simulations", json=payload)
 | 低相关混合 | `0.5*rank(-(close/open-1)) + 0.5*rank(ts_rank(operating_income/equity, 126))` |
 | 质量组合 | `0.5*group_rank(ts_rank(oi/equity,126),subindustry) + 0.5*group_rank(ts_rank(est_eps/close,126),industry)` |
 
-### 8.2 提交优先级
+### 8.2 提交优先级（质量优先，2026-12-13 重写，取代旧版「候选池 ≥10 可多交」）
 
-0. **先过配额**：默认每天只能提交 1 条；只有可提交候选池 ≥ 10 条时才允许同一天提交多条（见文首硬性声明与 §7.7）。⚠️ 「候选池」指**占位去重后的条数**，不是账面零 FAIL 条数 —— 2026-12-12 AMR 账面 31 条实测只有 3 条（§8.3.1）。
-1. 高 Fitness（≥ 1.5）且低 TO（< 15%）
-2. 来自不同信号簇
-3. 若 SELF_CORRELATION 冲突，保留高 Fitness 版本
-4. **提交前先跑 `stock_take.py` 把账面条数压成占位条数**（§8.3.1）：同一赌注换 p / 换中性化 / 换相邻骨架，整簇只算 1 条；交掉一条后，簇内其余 >0.7 的全部作废。
+**一天只有 1 个名额，问题不是「能不能交」，而是「池里哪一条最值这一刀」。完整规则见硬性声明 ⑦。**
+
+0. **先过配额**：硬上限 **1 条/天**，**没有「候选池够大就多交」的例外**（旧版此处的「≥10 条解锁」已作废，与硬性声明 ③ 冲突；同日多条必须用户当轮显式要求 + `--force-daily-limit`）。
+1. **入池资格**（淘汰制，任一不满足即出局）：`F ≥ 2.0`、`Margin ≥ 10‱`、`DD ≤ Ret`、零 FAIL、最年轻字段 ≥ 500 天、至少一个主题 PASS。
+2. **排序键**（严格逐级比较）：`QF = F × Σ倍率` ↓ → `F` ↓ → `Margin` ↓ → `DD/Ret` ↑ → 算子数 ↑。
+3. **提交对象 = 排序第一**。若第一条 `PROD ≥ 0.7`，按排序顺延，并记录顺延位数与各条 PROD 实测值。
+4. **同簇只算 1 条**：提交前先跑 `stock_take.py` 把账面条数压成占位条数（§8.3.1）——同一赌注换 p / 换中性化 / 换相邻骨架，整簇只算 1 条；交掉一条后，簇内其余 >0.7 的全部作废。
+5. **无合格候选 ⇒ 当天不交**（硬性声明 7.4），继续挖而不是降标准交。
+
+**推荐执行顺序**：
+
+```bash
+python scripts/pick_best.py <候选 id...>     # 或 --from-json <批次结果>
+python scripts/stock_take.py ...             # 确认这族只算 1 条
+python scripts/submit_one.py <id> --do-submit   # 过质量闸门 → 过配额 → 提交
+```
+
 
 ### 8.3 相关性的真相
 
@@ -1155,6 +1235,10 @@ python scripts/preflight.py RREmY1Qe --json --skip-crowding
 
 **Step 3 — 提交与确认**
 
+- [ ] **已用 `pick_best.py` 对当期候选池排序，要交的就是 `QF` 排序第一**（或因 PROD 顺延，且已记录顺延位数）
+- [ ] **入池资格六项全过**：`F≥2.0` / `Margin≥10‱` / `DD≤Ret` / 零 FAIL / 字段 ≥500 天 / 主题 PASS（硬性声明 7.1）
+- [ ] **已读过这条的 `PROD_CORRELATION` 实测值**（`GET /alphas/{id}/correlations/prod`，< 0.7 才交）；
+      严禁用「提交」去探测 PROD
 - [ ] 已获取**所有** alpha（含 ACTIVE / UNSUBMITTED），而非只有本次模拟
 - [ ] 新因子与已有 ACTIVE alpha **日收益**相关性 < 0.7（按日期交集对齐，不是累计 PnL）
 - [ ] **新因子与"今天/明天还要交的其它候选"也做了相关**（`stock_take.py`）：同簇候选交掉一条，其余 >0.7 的全部作废（§8.3.1）
@@ -3102,3 +3186,28 @@ python scripts/novelty_audit.py --variants v.json --min-novelty 0.35 \
     平滑版 `ts_mean(...,5)` 把 TO 压在 13.5%，代价是 S 掉到 2.18。
     ⇒ 加反转腿时**优先选平滑口径**，把 TO 控制在 13–14%；若目标是刷高 S（价值因子），
     则保留单腿 30 日口径、接受 TO 16%。
+
+---
+
+204. **★★★ 提交要交「当期 QF 最优」，不是「手上第一条过线的」（2026-12-13，硬性声明 ⑦）**：
+    提交额度 1 条/天，所以真问题永远是「池里哪一条最值这一刀」。定义
+    **`QF = Fitness × Σ主题倍率`**（倍率放大对组合的贡献且**带时限**，必须进分子），
+    排序键严格逐级：`QF↓ → F↓ → Margin↓ → DD/Ret↑ → 算子数↑`。
+    反例（本账户实测）：按「F 最高」选，先交 `MPdznql6`（F2.31）→ `PROD 0.7271` 被拦；
+    正确顺序是先用 `pick_best.py --prod` 排序 + 筛 PROD，才轮到 `wp3Px8Kd`（PROD 0.6591）。
+    **`PROD_CORRELATION` 是资格不是指标**：为了低 PROD 去交一条 QF 明显更低的，是拿额度换不撞线。
+    入池资格六项（F≥2.0 / Margin≥10‱ / DD≤Ret / 零 FAIL / 字段≥500 天 / 主题 PASS）
+    任一不满足就出局；**池内无合格者 ⇒ 当天不交**，继续挖。
+
+205. **★★ 配额口径必须用 `dateSubmitted` 的 EST 日期，不能用本地时区（2026-12-13 修正代码）**：
+    `submit_one.py` 旧版按 `Asia/Shanghai` 计数，导致「北京 13:00 重置」这个日界失效，
+    实测它把**已经恢复的当日额度误报成"明天才有"**——2026-12-13 13:44 北京（ET 00:44）时，
+    前一条 `vRZ6qQ9Q` 的 `dateSubmitted = 2026-12-12T23:54-05:00` 属于 **12-12**，
+    所以 12-13 的额度在北京 13:00 就已恢复。错口径直接浪费 1 次提交机会。
+    ⇒ 一律 `datetime.now(America/New_York).strftime('%Y-%m-%d')` 与 `dateSubmitted[:10]` 比对。
+
+206. **★ PROD 真值必须落盘复用，否则会被反复推荐（`.prod_corr_cache.json`）**：
+    `pick_best.py --prod` 读到真值即写缓存，`submit_one.py` 在 `PROD_CORRELATION` FAIL 时也写。
+    效果：已确认 `PROD ≥ 0.7` 的候选在后续排序里直接判「不入池」，
+    不会再被当成第一名推出去浪费一次提交尝试（`MPdznql6` / `leEG95ol` / `88VJ2e2m` /
+    `LLEz2d3m` / `3q15rMQe` 已入缓存）。缓存文件已加 `.gitignore`（逐机数据，不入库）。
