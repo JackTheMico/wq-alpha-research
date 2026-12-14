@@ -1,0 +1,79 @@
+{
+  "defaults": {
+    "region": "AMR",
+    "universe": "TOP600",
+    "delay": 1,
+    "neutralization": "INDUSTRY",
+    "truncation": 0.08,
+    "nanHandling": "OFF"
+  },
+  "atoms": {
+    "MS2": "-1 * mdl31_pricesales_prior_qtr",
+    "MS3": "-1 * mdl31_pricesales_prior_y",
+    "CF2": "mdl31_cf_chg_1_qtr",
+    "PB1": "-1 * market_to_book_ratio_prev_year",
+    "PB2": "-1 * market_to_book_ratio_prev_quarter",
+    "PB3": "-1 * mdl31_a1_pb_prior_qtr",
+    "REV3": "count_analyst_upward_revision_next_year_earnings_14d",
+    "REV4": "count_analyst_upward_revision_year_revenue_7d",
+    "EST2": "avg_pct_change_estimate_year_revenue_30d",
+    "EST3": "avg_pct_change_estimate_quarter_earnings_90d",
+    "SUR1": "forecasted_surprise_pct_next_year_earnings",
+    "SUR2": "pct_expected_surprise_next_year_ebitda",
+    "VAL1": "-1 * price_to_mean_estimate_ratio_12m_ebitda",
+    "PE1": "-1 * forward_pe_ratio_mean_12m"
+  },
+  "slot_pools": {
+    "MS": ["MS2", "MS3"],
+    "CF": ["CF2"],
+    "PB": ["PB1", "PB2", "PB3"],
+    "REV": ["REV3", "REV4"],
+    "EST": ["EST2", "EST3"],
+    "SUR": ["SUR1", "SUR2"],
+    "VAL": ["VAL1"],
+    "PE": ["PE1"]
+  },
+  "skeletons": {
+    "A1_40_30_30": "rank(0.40*rank(ts_backfill({MS},{W})) + 0.30*rank(ts_backfill({CF},{W})) + 0.30*rank(ts_backfill({PB},{W})))",
+    "A2_35_35_30": "rank(0.35*rank(ts_backfill({MS},{W})) + 0.35*rank(ts_backfill({CF},{W})) + 0.30*rank(ts_backfill({PB},{W})))",
+    "A3_30_40_30": "rank(0.30*rank(ts_backfill({MS},{W})) + 0.40*rank(ts_backfill({CF},{W})) + 0.30*rank(ts_backfill({PB},{W})))",
+    "A4_SP_PB": "rank(0.45*rank(ts_backfill({MS},{W})) + 0.35*rank(ts_backfill({CF},{W})) + 0.20*signed_power(rank(ts_backfill({PB},{W})), 0.5))",
+    "A5_GZ_PB": "rank(0.40*rank(ts_backfill({MS},{W})) + 0.30*rank(ts_backfill({CF},{W})) + 0.30*group_zscore(rank(ts_backfill({PB},{W})), industry))",
+    "A6_HUMP_PB": "rank(0.40*rank(ts_backfill({MS},{W})) + 0.30*rank(ts_backfill({CF},{W})) + 0.30*hump(rank(ts_backfill({PB},{W}))))",
+    "A7_PB_LED": "rank(0.50*rank(ts_backfill({PB},{W})) + 0.25*rank(ts_backfill({MS},{W})) + 0.25*rank(ts_backfill({CF},{W})))",
+    "B1_REV": "rank(0.35*rank(ts_backfill({MS},{W})) + 0.30*rank(ts_backfill({CF},{W})) + 0.20*rank(ts_backfill({PB},{W})) + 0.15*rank(ts_backfill({REV},{W})))",
+    "B2_EST": "rank(0.30*rank(ts_backfill({MS},{W})) + 0.25*rank(ts_backfill({CF},{W})) + 0.25*rank(ts_backfill({PB},{W})) + 0.20*rank(ts_backfill({EST},{W})))",
+    "B3_SUR_REV": "rank(0.30*rank(ts_backfill({MS},{W})) + 0.25*rank(ts_backfill({CF},{W})) + 0.20*rank(ts_backfill({PB},{W})) + 0.15*rank(ts_backfill({SUR},{W})) + 0.10*rank(ts_backfill({REV},{W})))",
+    "B4_VAL_REV": "rank(0.35*rank(ts_backfill({MS},{W})) + 0.30*rank(ts_backfill({CF},{W})) + 0.20*rank(ts_backfill({VAL},{W})) + 0.15*rank(ts_backfill({REV},{W})))",
+    "B5_BLOCK60": "rank(0.60*rank(0.5*rank(ts_backfill({MS},{W})) + 0.5*rank(ts_backfill({CF},{W}))) + 0.40*rank(0.5*rank(ts_backfill({PB},{W})) + 0.5*rank(ts_backfill({EST},{W}))))",
+    "B6_SP_REV": "rank(0.40*rank(ts_backfill({MS},{W})) + 0.30*rank(ts_backfill({CF},{W})) + 0.30*signed_power(rank(ts_backfill({REV},{W})), 0.5))",
+    "B7_PE_TRIPLE": "rank(0.30*rank(ts_backfill({MS},{W})) + 0.25*rank(ts_backfill({CF},{W})) + 0.20*rank(ts_backfill({PB},{W})) + 0.15*rank(ts_backfill({PE},{W})) + 0.10*rank(ts_backfill({REV},{W})))",
+    "B8_REV_HEAVY": "rank(0.30*rank(ts_backfill({MS},{W})) + 0.25*rank(ts_backfill({CF},{W})) + 0.20*rank(ts_backfill({REV},{W})) + 0.25*rank(ts_backfill({EST},{W})))",
+    "B9_SUR_PAIR": "rank(0.50*rank(ts_backfill({MS},{W})) + 0.30*rank(ts_backfill({SUR},{W})) + 0.20*rank(ts_backfill({CF},{W})))",
+    "B10_VAL_PE": "rank(0.35*rank(ts_backfill({MS},{W})) + 0.25*rank(ts_backfill({CF},{W})) + 0.20*rank(ts_backfill({VAL},{W})) + 0.20*rank(ts_backfill({PE},{W})))",
+    "B11_SUR_TRIPLE": "rank(0.40*rank(ts_backfill({MS},{W})) + 0.25*rank(ts_backfill({CF},{W})) + 0.20*rank(ts_backfill({PB},{W})) + 0.15*rank(ts_backfill({SUR},{W})))"
+  },
+  "axes": {
+    "W": [10, 20, 30, 40, 60, 120]
+  },
+  "settings_axes": {
+    "decay": [0, 2],
+    "neutralization": ["INDUSTRY", "SECTOR"]
+  },
+  "rationale": {
+    "mdl31_pricesales_prior_qtr": "上一季度市销率，取负号后代表营收相对价格的便宜程度；单腿侦察 S=1.09",
+    "mdl31_pricesales_prior_y": "上年同期市销率，跨年口径的估值锚，压低财报季节性噪声；单腿侦察已验证",
+    "mdl31_cf_chg_1_qtr": "单季现金流因子变动，衡量现金流质量改善的幅度，与评分口径互为正交",
+    "market_to_book_ratio_prev_year": "上年末市净率，取负号后代表净资产相对价格的便宜程度；单腿 S=0.79",
+    "market_to_book_ratio_prev_quarter": "上季末市净率，比年度口径更新一期，取负号后为近期账面便宜度；单腿 S=0.73",
+    "mdl31_a1_pb_prior_qtr": "上一季度区域相对市净率分位，取负号后为跨区可比的便宜度；单腿 S=0.71",
+    "count_analyst_upward_revision_next_year_earnings_14d": "近14日上调次年度盈利预测的分析师家数，修正动量的广度版；单腿 S=0.89",
+    "count_analyst_upward_revision_year_revenue_7d": "近7日上调本年度营收预测的分析师家数，营收端修正的广度版；单腿 S=0.86",
+    "avg_pct_change_estimate_year_revenue_30d": "近30日本年度营收预测的平均变动百分比，营收修正的幅度版；单腿侦察 S=0.91",
+    "avg_pct_change_estimate_quarter_earnings_90d": "近90日当季盈利预测的平均变动百分比，季度修正动量；单腿侦察 S=1.05 为本轮最强新腿",
+    "forecasted_surprise_pct_next_year_earnings": "StarMine 预测的次年度盈利惊喜百分比，前瞻性意外信号；单腿侦察 S=0.79",
+    "pct_expected_surprise_next_year_ebitda": "预测的次年度 EBITDA 惊喜百分比，经营层面的前瞻意外；单腿侦察 S=0.91",
+    "price_to_mean_estimate_ratio_12m_ebitda": "未来12个月 EV/EBITDA 一致预期估值，取负号后为便宜度；单腿侦察 S=0.91",
+    "forward_pe_ratio_mean_12m": "未来12个月一致预期市盈率，取负号后代表盈利便宜度；单腿侦察 S=0.88"
+  }
+}

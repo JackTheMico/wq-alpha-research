@@ -1,0 +1,77 @@
+{
+  "defaults": {
+    "region": "AMR",
+    "universe": "TOP600",
+    "delay": 1,
+    "neutralization": "INDUSTRY",
+    "truncation": 0.08,
+    "nanHandling": "OFF"
+  },
+  "atoms": {
+    "MS2": "-1 * mdl31_pricesales_prior_qtr",
+    "MS3": "-1 * mdl31_pricesales_prior_y",
+    "CF2": "mdl31_cf_chg_1_qtr",
+    "BP1": "book_value_per_share_prev_year",
+    "PB1": "-1 * market_to_book_ratio_prev_year",
+    "PB2": "-1 * market_to_book_ratio_prev_quarter",
+    "PB3": "-1 * mdl31_a1_pb_prior_qtr",
+    "REV3": "count_analyst_upward_revision_next_year_earnings_14d",
+    "REV4": "count_analyst_upward_revision_year_revenue_7d",
+    "EST2": "avg_pct_change_estimate_year_revenue_30d",
+    "EST3": "avg_pct_change_estimate_quarter_earnings_90d",
+    "SUR1": "forecasted_surprise_pct_next_year_earnings",
+    "SUR2": "pct_expected_surprise_next_year_ebitda",
+    "VAL1": "-1 * price_to_mean_estimate_ratio_12m_ebitda",
+    "PE1": "-1 * forward_pe_ratio_mean_12m"
+  },
+  "slot_pools": {
+    "MS": ["MS2", "MS3"],
+    "CF": ["CF2"],
+    "PB": ["PB1", "PB2", "PB3", "BP1"],
+    "X": ["REV3", "REV4", "EST2", "EST3", "SUR1", "SUR2", "VAL1", "PE1"]
+  },
+  "skeletons": {
+    "A1P1_4030_20_10": "rank(0.40*rank(ts_backfill({MS},{W})) + 0.30*rank(ts_backfill({CF},{W})) + 0.20*rank(ts_backfill({PB},{W})) + 0.10*rank(ts_backfill({X},{W})))",
+    "A1P2_3025_25_20": "rank(0.30*rank(ts_backfill({MS},{W})) + 0.25*rank(ts_backfill({CF},{W})) + 0.25*rank(ts_backfill({PB},{W})) + 0.20*rank(ts_backfill({X},{W})))",
+    "A1P3_3535_15_15": "rank(0.35*rank(ts_backfill({MS},{W})) + 0.35*rank(ts_backfill({CF},{W})) + 0.15*rank(ts_backfill({PB},{W})) + 0.15*rank(ts_backfill({X},{W})))",
+    "A2P1_2525_30_20": "rank(0.25*rank(ts_backfill({MS},{W})) + 0.25*rank(ts_backfill({CF},{W})) + 0.30*rank(ts_backfill({PB},{W})) + 0.20*rank(ts_backfill({X},{W})))",
+    "Z1P1_ZS4030": "zscore(0.40*rank(ts_backfill({MS},{W})) + 0.30*rank(ts_backfill({CF},{W})) + 0.20*rank(ts_backfill({PB},{W})) + 0.10*rank(ts_backfill({X},{W})))",
+    "Z1P2_ZS3025": "zscore(0.30*rank(ts_backfill({MS},{W})) + 0.25*rank(ts_backfill({CF},{W})) + 0.25*rank(ts_backfill({PB},{W})) + 0.20*rank(ts_backfill({X},{W})))",
+    "K1P1_BLOCK60": "rank(0.60*rank(0.5*rank(ts_backfill({MS},{W})) + 0.5*rank(ts_backfill({CF},{W}))) + 0.40*rank(0.5*rank(ts_backfill({PB},{W})) + 0.5*rank(ts_backfill({X},{W}))))",
+    "K2P2_BLOCK40": "rank(0.40*rank(0.6*rank(ts_backfill({MS},{W})) + 0.4*rank(ts_backfill({PB},{W}))) + 0.60*rank(0.5*rank(ts_backfill({CF},{W})) + 0.5*rank(ts_backfill({X},{W}))))",
+    "WN1_WINS": "winsorize(rank(0.40*rank(ts_backfill({MS},{W})) + 0.30*rank(ts_backfill({CF},{W})) + 0.20*rank(ts_backfill({PB},{W})) + 0.10*rank(ts_backfill({X},{W}))), std=4)",
+    "SP1_SQRT": "signed_power(rank(0.35*rank(ts_backfill({MS},{W})) + 0.30*rank(ts_backfill({CF},{W})) + 0.20*rank(ts_backfill({PB},{W})) + 0.15*rank(ts_backfill({X},{W}))), 0.7)",
+    "SM1_TSMEAN5": "rank(ts_mean(0.40*rank(ts_backfill({MS},{W})) + 0.30*rank(ts_backfill({CF},{W})) + 0.20*rank(ts_backfill({PB},{W})) + 0.10*rank(ts_backfill({X},{W})), 5))",
+    "TW1_VOLGATE": "trade_when(ts_delta(volume, 5) > 0, rank(0.40*rank(ts_backfill({MS},{W})) + 0.30*rank(ts_backfill({CF},{W})) + 0.20*rank(ts_backfill({PB},{W})) + 0.10*rank(ts_backfill({X},{W}))), -1)",
+    "GZ1_GRPZS": "group_zscore(rank(0.35*rank(ts_backfill({MS},{W})) + 0.30*rank(ts_backfill({CF},{W})) + 0.20*rank(ts_backfill({PB},{W})) + 0.15*rank(ts_backfill({X},{W}))), industry)",
+    "TR1_TSRANK": "ts_rank(0.35*rank(ts_backfill({MS},{W})) + 0.30*rank(ts_backfill({CF},{W})) + 0.20*rank(ts_backfill({PB},{W})) + 0.15*rank(ts_backfill({X},{W})), 60)"
+  },
+  "wrappers": {
+    "W0": "{OUT}",
+    "WTSZ250": "ts_zscore({OUT}, 250)"
+  },
+  "axes": {
+    "W": [10, 30, 60]
+  },
+  "settings_axes": {
+    "decay": [0, 2],
+    "neutralization": ["INDUSTRY"]
+  },
+  "rationale": {
+    "mdl31_pricesales_prior_qtr": "上一季度市销率，取负号后用 rank 表示营收相对价格的便宜程度；属 mdl31 估值锚族",
+    "mdl31_pricesales_prior_y": "上年同期市销率，跨年口径的估值锚，削弱财报季节性噪声对估值排序的干扰",
+    "mdl31_cf_chg_1_qtr": "单季现金流因子变动，衡量现金流质量改善的幅度，是质量维度的变化量腿",
+    "book_value_per_share_prev_year": "上年每股账面价值，衡量净资产绝对水平的低估程度，作为 PB 比率的水平型补充口径",
+    "market_to_book_ratio_prev_year": "上年末市净率，取负号后代表净资产相对价格的便宜程度，是价值族的主锚",
+    "market_to_book_ratio_prev_quarter": "上季末市净率，与上年版互为正交时间口径，降低单一重估时点的依赖",
+    "mdl31_a1_pb_prior_qtr": "模型内生 PB 因子上季值，取负号后作为第三口径的价值锚，与原值 PB 相关性低于同族变体",
+    "count_analyst_upward_revision_next_year_earnings_14d": "近 14 日上调次年度盈利预测的分析师家数，修正动量的广度版，衡量预期上修的一致性",
+    "count_analyst_upward_revision_year_revenue_7d": "近 7 日上调本年度营收预测的分析师家数，营收端修正的广度版，与盈利端修正互补",
+    "avg_pct_change_estimate_year_revenue_30d": "近 30 日年度营收预测的平均变动百分比，修正动量的幅度版，对连续小幅上修更敏感",
+    "avg_pct_change_estimate_quarter_earnings_90d": "近 90 日单季盈利预测的平均变动百分比，长窗口修正幅度，过滤短期噪声",
+    "forecasted_surprise_pct_next_year_earnings": "次年盈利的预测惊喜百分比，衡量市场预期与实际模型预测的偏差方向",
+    "pct_expected_surprise_next_year_ebitda": "次年 EBITDA 的预期惊喜百分比，经营层面惊喜口径，与盈利口径不完全重叠",
+    "price_to_mean_estimate_ratio_12m_ebitda": "价格相对 12 个月平均 EBITDA 估计的比值，取负号后代表按经营口径衡量的便宜程度",
+    "forward_pe_ratio_mean_12m": "12 个月平均前瞻市盈率，取负号后代表盈利口径的便宜程度，与 PB/PS 口径正交"
+  }
+}

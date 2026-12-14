@@ -4,7 +4,8 @@
     "universe": "TOP600",
     "delay": 1,
     "neutralization": "INDUSTRY",
-    "truncation": 0.08
+    "truncation": 0.08,
+    "nanHandling": "OFF"
   },
   "atoms": {
     "MS1": "-1 * market_to_sales_ratio_last_quarter",
