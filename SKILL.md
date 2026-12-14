@@ -3353,15 +3353,26 @@ python scripts/novelty_audit.py --variants v.json --min-novelty 0.35 \
       这种情况不要反复重试同一条，改为**次日首件事补读**，先把结论按「PROD 待补」记进账本。
 
 214. **★★ 并发 4 时会出现 `alpha_id` 复用，必须做去重计数（2026-12-14 实测 8 对）**：
-    Wave D 的 201 条读数里只有 **192 个唯一 `alpha_id`**，其中 8 对是「同一 alpha_id 对应两条不同表达式」
-    （例如 `rank(ts_backfill(anl10_cpsfy1_pred_surps_v0_5013,60))` 与
-    `rank(ts_backfill(anl10_prrfy1_pred_surps_v2_5394,60))` 都拿到 `KPvAA1Vk`）。
+    Wave D 的 201 条读数里只有 **192 个唯一 `alpha_id`**，其中 8 对是「同一 alpha_id 对应两条不同表达式」。
     疑似多仿真子任务的响应顺序与提交顺序错位（Wave A/B/C 在同样并发下未出现，属偶发）。
+    **收尾检查**：`len(set(alpha_id)) == len(rows)`。
 
-    **收尾检查（每批必做）**：
+215. **★★★ `alpha_id` 不复用 ≠ 对齐正确：进账本前必须用平台 `regular.code` 反查（2026-12-14 差点记错结论）**：
+    Wave D 的 24 条高位读数（S≥0.95）逐条 `GET /alphas/{id}` 回核后发现：
+    **只有 7 条与声称的表达式一致，17 条错位**。例：
     ```
-    len(set(alpha_id)) == len(rows)   # 不相等就说明有错位
+    声称 D3MARK_roe_de4 (roe 修正动量) 的 2r9g8d3P，平台真身是
+      rank(0.5*rank(ts_backfill(anl10_cpsfy1_pred_surps_v1_5021,60))
+           + 0.5*rank(ts_backfill(ts_delta(ts_backfill(anl10_salfy1_smart_ests_v0_5971,60),120)/cap,60)))
+    声称 D3SECT_prr_de4 的 LLEvVWa2，真身是「cps 惊喜 + Δebt」的 blend
+    声称 D1MARK_P2sal_de4 的 E5Nj5ONG，真身是 group_rank(P0cps, cap十分位)
     ```
-    复用条目的指标不可信，只能靠「与另一批同构变体的指标是否完全一致」交叉验证后采信
-    （本轮 `P1cps × SECTOR` 在 Wave C / Wave D 两次独立跑出 S=1.11 / F=0.71 / TO=7.4%，一致 ⇒ 可信）。
+    指标与 alpha_id 本身是自洽的（所以事后统计看不出问题），**只有"名字"是错的**。
+    本轮险情：差点把「blend 强（S 1.19 / F 0.89）」记成「roe 修正动量强」，
+    而 Wave E 的 120 条独立复测证明 **纯 roe 修正动量只有 S 0.09–0.42**。
+
+    **强制规则**：任何要进 ledger 的数字，提交前必须跑一次「alpha_id → `regular.code` + `settings`」
+    反查，并用**平台上的表达式**（不是变体名）回去匹配变体表（`verify_align.py` 已实现）。
+    证据列里写明"已回核"。**变体名只是猜测，平台代码才是事实。**
+
 

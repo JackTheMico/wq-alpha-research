@@ -44,7 +44,8 @@
 | AMR | **analyst10 · `pred_surps` 预测惊喜** | **BLOCKED（唯一活口）** | **1.11**（`P1cps × SECTOR`，PROD **0.673**） | S 距 D1 门槛 1.58 差 0.47。Sharpe 更高的 `P0cps × SECTOR`（1.24 / F 0.84）PROD 0.781 过不了闸。同旋钮对不同腿方向相反（P1cps 降、P0cps 升）⇒ 必须逐条读真值 | §32.4 |
 | AMR | **analyst10 · `smun` 分析师覆盖人数**（1qf/2qf/1yf/2yf） | **CLOSED** | 0.34 | 60 条腿均值 **0.05–0.09**，四个期间口径全部无信号 | §32.3 |
 | AMR | **analyst10 · 预期误差**（`(ff - smart_ests)/cap`） | **CLOSED** | 最好 −0.11（全负） | 取反后可达 +1.08，但 **DD 93.8% / Ret 8.1%**——PnL 是数据跳变伪影，非可交易均值回复 | §32.3(b) |
-| AMR | **analyst10 · 修正动量**（`Δ smart_ests / cap`） | **UNTESTED（PROD 待补）** | **1.19**（`roe × MARKET, de4`，F 0.89） | 本轮第二强、且经济含义不同于价值。`roe/prr/sal` 四条在 SECTOR/MARKET 下 S 1.07–1.19、F 0.80–0.89。**PROD 因端点排队长未读到**，次日首要任务 | §32.5 |
+| AMR | **analyst10 · 纯修正动量**（`Δ smart_ests / cap`） | **CLOSED** | 1.02（`group_rank(Δnet, cap十分位) × SECTOR`） | 15 口径 × 3 中性化 × 2 骨架共 120 条：`ebt`/`net`/`sal` 只到 0.92–1.02、**`roe` 只有 0.09–0.42**。单独不成赌注 | §32.5 |
+| AMR | **analyst10 · 惊喜 × 修正动量 blend**（`0.5·P1cps + 0.5·Δsmart_ests/cap`，SECTOR） | **UNTESTED（PROD 待补）** | **1.19 / F 0.89**（`2r9g8d3P`，配 `Δsal`） | 全轮最高 F（0.83–0.89），经济含义为"盈利动量"。`Δnet`/`Δebt` 变体 S 1.12–1.14 / F 0.83–0.84。**PROD 因端点排队长未读到**，次日首要任务 | §32.5 |
 | AMR | model30（SmartEstimate surprise） | **CLOSED** | 0.90 | 2Y 1.48，差 0.1 仍 FAIL | §15.4 |
 | AMR | model31（Earnings Quality） | **CLOSED** | 0.05 | 与 §14 复测一致，全负或零 | §15.4 |
 | AMR | model28 / model50 / model16 | **CLOSED** | 0.05 / 0.01 / — | 违约风险、基本面稳定性无信号 | §15.4 |
@@ -6893,8 +6894,8 @@ TO 仅 1.8–2.9% 而 **DD 高达 28–48%**。
 | 可用字段 | **273**（MATRIX + cov≥0.85 + age≥896d，已排除 ACTIVE 占用的 1 个） |
 | 主题 | `AMR/D1 ×2.0` + `MODEL Pyramid ×1.6` ⇒ **Σ2.6**（12-14 傍晚从 ×3.0 回落） |
 | 仓位 | `AMR / TOP600 / d1 / INDUSTRY / trunc 0.08 / nanHandling OFF / QUICK` |
-| 本轮消耗 | **1016 条 QUICK**（1 探针 + 167 单腿 + 360 平滑 + 278 换赌注 + 210 定向） |
-| 结论 | **CLOSED**（价值口径已在生产库；新颖口径无信号）；仅 `P1cps × SECTOR` 一条活口 |
+| 本轮消耗 | **1181 条 QUICK**（1 探针 + 167 单腿 + 360 平滑 + 278 换赌注 + 210 定向 + 165 修正动量/新族） |
+| 结论 | **CLOSED**（价值口径已在生产库；新颖口径无信号）；仅 `P1cps × SECTOR` 一条过 PROD 闸门 |
 
 命名体系（本轮首次测绘完整）：
 
@@ -6957,43 +6958,68 @@ ZS120    0.770   0.172    6.1%
 
 ### 32.4 唯一活口：`P1cps × SECTOR`
 
-| 变体 | S | F | TO | DD | Ret | **PROD** |
-|---|---|---|---|---|---|---|
-| `P1cps × SECTOR`（`58rKmnm1` / `88V0m3Eo`，两次独立复现） | **1.11** | 0.71 | 7.4% | 9.2% | 5.1% | **0.673** ✅ |
-| `P0cps × SECTOR`（`KPvAA1Vk`） | **1.24** | 0.84 | 7.2% | 8.2% | 5.7% | 0.781 ❌ |
-| `P0cps × SECTOR, de8`（`j2okk7VO`） | 1.10 | 0.71 | 4.8% | — | — | 0.802 ❌ |
-| `P0cps × MARKET`（`ZYgVVJgx`） | 1.15 | 0.78 | 6.2% | 9.4% | 5.8% | 0.736 ❌ |
-| `P2sal × MARKET, de4`（`E5Nj5ONG`） | 1.22 | 0.80 | 11.1% | 7.1% | 5.4% | 0.771 ❌ |
-| `E0ebt × SUBINDUSTRY`（`ZYgVVdKd`） | 1.10 | 0.89 | 3.8% | 15.3% | 8.1% | 0.748 ❌ |
+下表的表达式与 settings 全部**用平台 `GET /alphas/{id}` 的 `regular.code` + `settings` 回核过**
+（原因见 32.6：Wave D 的名字↔alpha 有 17/24 错位）：
+
+| 变体（平台真身） | neut/decay | S | F | TO | DD | Ret | **PROD** |
+|---|---|---|---|---|---|---|---|
+| `rank(P0cps_v0)`（`KPvAA1Vk`） | SECTOR/0 | **1.24** | 0.84 | 7.2% | 8.2% | 5.7% | 0.781 ❌ |
+| `group_rank(P0cps_v0, cap十分位)`（`E5Nj5ONG`） | SECTOR/0 | 1.22 | 0.80 | 11.1% | 7.1% | 5.4% | 0.771 ❌ |
+| `rank(P0cps_v0)`（`qMOaKAvO`） | SECTOR/**4** | 1.15 | 0.75 | 5.7% | 8.6% | 5.4% | 待读 |
+| `rank(P0cps_v0)`（`ZYgVVJgx`） | MARKET/0 | 1.15 | 0.78 | 6.2% | 9.4% | 5.8% | 0.736 ❌ |
+| `rank(P1cps_v1)`（`88V0m3Eo`） | SECTOR/0 | **1.11** | 0.71 | 7.4% | 9.2% | 5.1% | **0.673** ✅ |
+| `rank(P1cps_v1)`（`2r9g1OXw`） | SECTOR/4 | 1.05 | 0.66 | 5.8% | — | — | 待读 |
+| `rank(P0cps_v0)`（`783PPpYL`） | SUBINDUSTRY/0 | 0.96 | 0.55 | 8.9% | — | — | 待读 |
+| `E0ebt × SUBINDUSTRY` | SUBINDUSTRY/0 | 1.10 | 0.89 | 3.8% | 15.3% | 8.1% | 0.748 ❌ |
 
 **换中性化是唯一能同时"抬 S + 降 PROD"的旋钮**：`P1cps` 从 INDUSTRY（S 1.07 / PROD 0.690）
-换到 SECTOR 后变成 S 1.11 / PROD **0.673**——PROD 降了 0.017，S 升了 0.04。
-但同一旋钮对 `P0cps` 是反向的（PROD 0.703 → 0.781），**必须逐条读真值，不能外推**。
+换到 SECTOR 后是 S 1.11 / PROD **0.673**（PROD −0.017，S +0.04）。
+但同一旋钮对 `P0cps` 是**反效果**（PROD 0.703 → 0.781）⇒ **必须逐条读真值，不能外推。**
+`P0` 与 `P1` 的差别（`pred_surps_v0` vs `v1`）在此表现为「v1 弱 0.13 但 PROD 低 0.11」——
+**这是本族唯一的"用 Sharpe 换 PROD"的交换比，也是唯一过闸的那一条。**
 
-### 32.5 待补：修正动量族的 PROD
+### 32.5 第二强方向：`惊喜 × 修正动量` 的跨赌注 blend（PROD 待补）
 
-`C2 = rank(ts_backfill(ts_delta(ts_backfill(smart_ests,60),120)/cap, 60))` 是本轮**第二强**、
-且经济含义完全不同于价值的方向：
+先说否证：**纯修正动量 `Δ smart_ests / cap` 不成赌注**（Wave E 120 条）：
 
 ```
-roe × MARKET, de4   2r9g8d3P   S=1.19 F=0.89 TO=7.8% DD=12.4% Ret=6.9%
-roe × SECTOR, de4   2r9g8dYP   S=1.14 F=0.84 TO=7.6% DD=12.3% Ret=6.7%
-prr × MARKET, de4   LLEvVWa2   S=1.12 F=0.83 TO=7.3% DD=14.1% Ret=6.9%
-sal × SECTOR, de0   QPOxZXwK   S=1.07 F=0.80 TO=7.0% DD=13.4% Ret=7.0%
+group_rank(Δnet, cap十分位) × SECTOR   S 1.02 F 0.73
+rank(Δebt)        × INDUSTRY          S 1.00 F 0.68
+rank(Δsal)        × INDUSTRY          S 0.92 F 0.62
+rank(Δroe)        × 任意中性化         S 0.09–0.42   ← roe 特别差
 ```
-**PROD 未读到**（端点整轮回算排队，10 轮 × 25s 仍只有 1/19 就绪）。次日第一件事：
-对上述 4 条读 PROD；若 <0.70，它们是比 `P1cps` 更值得推的候选（F 高 0.12–0.18）。
 
-### 32.6 新增方法论（已回灌 SKILL 原则 212–214）
+但把它当**第二条腿**加进 `cps 惊喜` 里，F 立刻上台阶（全部 SECTOR/decay 0）：
 
-- **212** `X-Ratelimit-Remaining` **不是线性预算**：1016 条 QUICK 期间读数在 3966↔5000 间反复横跳
+| alpha | 表达式 | S | F | TO | **PROD** |
+|---|---|---|---|---|---|
+| `2r9g8d3P` | `rank(0.5·rank(P1cps) + 0.5·rank(Δsal/cap))` | **1.19** | **0.89** | 7.8% | 待读 |
+| `2r9g8dYP` | `rank(0.5·rank(P1cps) + 0.5·rank(Δnet/cap))` | 1.14 | 0.84 | 7.6% | 待读 |
+| `LLEvVWa2` | `rank(0.5·rank(P1cps) + 0.5·rank(Δebt/cap))` | 1.12 | 0.83 | 7.3% | 待读 |
+| `QPOxZXwK` | `rank(0.3·rank(P1cps) + 0.7·rank(Δsal/cap))` | 1.07 | 0.80 | 7.0% | 待读 |
+| `6XZWmOkJ` / `xAVLOq0g` | 0.3/0.7 与 `ner` 组合 | 1.05 / 1.01 | 0.78 / 0.74 | — | 待读 |
+
+经济含义成立：**"意外好" × "预期还在往上修" = 盈利动量**，与纯价值/纯修正都不同。
+`F 0.89` 是本族全轮最高。**唯一缺的是 PROD**——端点整轮回算排队：
+整轮全扫 10 轮 × 25s 只 1/19 就绪；对 `2r9g8d3P` 单独做 8 轮 × 20s 的耐心串行**仍返回空 body**。
+⇒ 判定为端点不可用，**改日补读**。**次日第一件事：对这 4 条读 PROD；若 <0.70 它们优于 `P1cps`。**
+
+### 32.6 新增方法论（已回灌 SKILL 原则 212–215）
+
+- **212** `X-Ratelimit-Remaining` **不是线性预算**：1181 条 QUICK 期间读数在 3966↔5000 间反复横跳
   （167 条后 −512，360 条后 −230，278 条后**回满 5000**，210 条后 −34）。真正的约束是**吞吐**
-  （并发 4 ≈ 19 条/分钟，并发 3 ≈ 13 条/分钟），不是额度。⇒ 排空计划按"分钟"算，不按"条"算。
+  （并发 4 ≈ 19–21 条/分钟，并发 3 ≈ 13 条/分钟）。⇒ 排空计划按"分钟"算，不按"条"算。
 - **213** `/correlations/prod` 的"未就绪"返回 **HTTP 200 + 空 body + `Retry-After: 1.0`**，
-  既不是 404 也不是 429。`r.json()` 会抛 `Expecting value: line 1 column 1`，
-  极易被误判成"这条 alpha 没有 PROD"。**短轮询（6×8s）会把 35/36 条读成 NONE**（本轮实测）。
-  正确姿势：整轮全扫、每轮 25–30s、连续 8–10 轮（沿用 `pick_best.PROD_SLEEP=20` 的尺度）。
-- **214** 并发 4 时出现 **8 对 `alpha_id` 复用**（201 条读数只有 192 个唯一 id，同一 id 对应两条
-  不同表达式）。多仿真响应与提交顺序疑似错位。⇒ 每批结果必须做 `alpha_id` 去重计数，
-  复用者只能靠"与另一批同构变体的指标是否一致"交叉验证后采信。
+  既不是 404 也不是 429。`r.json()` 抛 `Expecting value: line 1 column 1`，
+  极易被误判成"这条 alpha 没有 PROD"。**短轮询（6×8s）把 36 条读成 28 条 NONE**（本轮实测）。
+  正确姿势：整轮全扫、每轮 25–30s、连续 8–10 轮。
+- **214** 并发 4 时出现 **8 对 `alpha_id` 复用**（201 条读数只有 192 个唯一 id）。
+  ⇒ 每批收尾必须 `len(set(alpha_id)) == len(rows)`。
+- **215（本轮最严重）** `alpha_id` 不复用**也不代表对齐正确**：Wave D 的 24 条高位读数里，
+  用平台 `regular.code` 回核后 **只有 7 条与声称的表达式一致，17 条错位**
+  （例如声称 `D3MARK_roe_de4` 的 `2r9g8d3P` 实际是 `0.5·P1cps + 0.5·Δsal` 的 blend）。
+  内部指标自洽，但**标签是错的**，差点把「blend 强」误记成「roe 修正动量强」。
+  ⇒ **任何要进账本的数字，都必须用 `GET /alphas/{id}` 的 `regular.code` + `settings` 反查一次**
+  （`verify_align.py` 已实现），并把这条核验写进结论的证据列。
+
 
