@@ -3407,14 +3407,20 @@ python scripts/novelty_audit.py --variants v.json --min-novelty 0.35 \
     `.workbuddy/tmp/d1214b/rescreen.py`（按闸门重筛全部波次并输出 Sharpe 分布）。
 
 217. **★★ `LOW_SHARPE = 1.58` / `LOW_FITNESS = 1.0` 是全局常数，换 region / universe 不会降**：
-    用最中性的 `rank(ts_delta(close, 5))`（无论信号好坏都只关心 limit）在多个 scope 上读：
+    用最中性的 `rank(ts_delta(close, 5))`（无论信号好坏都只关心 limit）扫了四个区域：
     ```
-    AMR/TOP600/D1    S=-1.00  -> LOW_SHARPE limit 1.58
-    USA/TOP3000/D1   S=-1.60  -> LOW_SHARPE limit 1.58
+    AMR/TOP600/D1    S=-1.00  -> LOW_SHARPE limit 1.58, LOW_FITNESS limit 1.0
+    USA/TOP3000/D1   S=-1.60  -> 1.58 / 1.0
+    GLB/TOP3000/D1   S=-0.54  -> 1.58 / 1.0
+    EUR/TOP2500/D1   S=-1.50  -> 1.58 / 1.0
     ```
-    对**负 Sharpe 的废腿**也返回 1.58 ⇒ 与 alpha 质量无关的静态常数。
-    另：**AMR 只开放少数 universe**，`TOP3000` / `TOP1000` / `TOP200` 均返回
-    `400 Universe TOPxxx is not available for instrument type EQUITY and region AMR`。
+    对**负 Sharpe 的废腿**也返回 1.58 ⇒ 与 alpha 质量无关的静态常数（`reg_threshold.py` 可复现）。
+    另：universe 不是随便填的，填错直接 400：
+    ```
+    AMR:  TOP3000 / TOP1000 / TOP200 均 not available
+    ASI:  TOP1200 not available
+    CHN:  TOP3000 not available
+    ```
     ⇒ 「换区域」只能换来**新的新颖性池**（绕开 PROD 饱和），**不能降低 S 门槛**。
     把一个 S 1.2 的族搬到别的区域，它依然是 S 1.2。**换 region 前先用现有数据判断该族能否到 1.58。**
 

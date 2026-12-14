@@ -46,6 +46,8 @@
 | AMR | **analyst10 · 预期误差**（`(ff - smart_ests)/cap`） | **CLOSED** | 最好 −0.11（全负） | 取反后可达 +1.08，但 **DD 93.8% / Ret 8.1%**——PnL 是数据跳变伪影，非可交易均值回复 | §32.3(b) |
 | AMR | **analyst10 · 纯修正动量**（`Δ smart_ests / cap`） | **CLOSED** | 1.02（`group_rank(Δnet, cap十分位) × SECTOR`） | 15 口径 × 3 中性化 × 2 骨架共 120 条：`ebt`/`net`/`sal` 只到 0.92–1.02、**`roe` 只有 0.09–0.42**。单独不成赌注 | §32.5 |
 | AMR | **analyst10 · 惊喜 × 修正动量 blend**（`0.5·P1cps + 0.5·Δsmart_ests/cap`，SECTOR） | **CLOSED** | **1.19 / F 0.89**（`2r9g8d3P`，配 `Δsal`） | 全轮最高 F（0.83–0.89），经济含义为"盈利动量"。但 **S 1.19 < 1.58、F 0.89 < 1.0，双 FAIL ⇒ PROD 不必再读**（原「次日补读 PROD」任务已撤销）。`Δnet`/`Δebt` 变体 S 1.12–1.14 / F 0.83–0.84 同样双 FAIL | §32.5 / §32.7 |
+| AMR | **analyst39 · 财务比率/利润表存量**（48 可用字段） | **CLOSED** | **0.90**（`F39_CAP_rhsfcq`） | **2026-12-14 深夜 64 条实测（Wave F）**：比率类直接 `rank`、金额类 `rank(x/cap)`、比率再配 120 日改善，共 52 字段。最高 **S 0.90 / F 0.65**、S≥1.0 为 0 条。全部是存量/比率 ⇒ 又落进原则 211 的「水平量 = 风格/规模代理」陷阱 | §32.8 |
+| AMR | **analyst69 · 报告期元数据 + EPS 估计**（6 可用字段） | **CLOSED** | **0.29**（`eeps_nxt_yr ÷ cap`） | 维度字段（currency / fiscal period / report date）做 rank 无意义；有语义的 4 条实测 **S −0.38 ~ 0.29 / F −0.17 ~ 0.12**（当年−次年 EPS spread 只有 −0.38）。**不是可挖族** | §32.8 |
 | AMR | model30（SmartEstimate surprise） | **CLOSED** | 0.90 | 2Y 1.48，差 0.1 仍 FAIL | §15.4 |
 | AMR | model31（Earnings Quality） | **CLOSED** | 0.05 | 与 §14 复测一致，全负或零 | §15.4 |
 | AMR | model28 / model50 / model16 | **CLOSED** | 0.05 / 0.01 / — | 违约风险、基本面稳定性无信号 | §15.4 |
@@ -7086,5 +7088,48 @@ QUICK 落盘 → 立刻读 metrics.checks → 按 LOW_SHARPE/LOW_FITNESS 筛
 （`GrX560wZ` 1.84/2.10、`3q1vlOb0` 2.03/2.06），它们的瓶颈才是 PROD（0.7369–0.9059 撞库）。
 **analyst 基本面族（analyst10/39/69）给不出 F≥1.0 的形状，不是"还没试对"，是结构性的。**
 下一轮的候选供给应回到 model 类混族 + 换区域找新颖性，而不是继续在 analyst 冷门族里加条数。
+
+### 32.8 analyst 基本面整条线关闭：三个族、1235 条读数、0 条达标（2026-12-14 深夜）
+
+§32.7 把"闸门是 checks"这件事查清之后，只剩 `analyst39`(48 字段) / `analyst69`(6 字段)
+两个族没测过。用 64 条单腿（Wave F）一次测完，**按字段语义配腿**而不是无脑 rank：
+
+```
+analyst39 = 财务比率 / 利润表存量
+  比率类（ratio/margin/pct/turnover/yield）  -> rank(ts_backfill(x,60))       18 条
+  金额类（ni/eps/EBITDA/cash/fcf/dps…）      -> rank(ts_backfill(x,60)/cap)   30 条
+  前 14 条比率的 120 日改善                  -> rank(ts_backfill(ts_delta(…,120),20))  12 条
+analyst69 = 报告期元数据 + EPS 估计
+  currency / fiscal period date  -> 跳过（维度字段）
+  eeps_cur_yr / eeps_nxt_yr      -> rank(x/cap)
+  expected_report_dt             -> rank(ts_delta 的变化)（财报日漂移）
+  eeps 当年−次年 spread / cap    -> 增长预期
+```
+
+**结果：**
+
+| 族 | 条数 | 最高 S | 最高 F | S≥1.0 | 过闸 |
+|---|---|---|---|---|---|
+| analyst10 | 1171 | **1.24** | 0.89 | 52 | **0** |
+| analyst39 | 58 | **0.90** | 0.65 | 0 | **0** |
+| analyst69 | 4 | 0.29 | 0.12 | 0 | **0** |
+| **合计** | **1233+** | **1.24** | **0.89** | 52 | **0** |
+
+`analyst39` 榜首是 `rank(anl39_rhsfcq/cap)`（S 0.90 / F 0.65）、`rank(anl39_qroepct)`（0.89/0.60）、
+`F39_DLT_ttmroepct`（0.89/0.55，ROE 改善）——**全是存量/比率类**，再次踩中原则 211：
+`rank(水平量)` 本质是规模或风格代理。连"ROE 改善"这种看起来最像趋势的构造也只到 0.89。
+
+**结论（可复用，不必再测）：**
+
+1. **AMR/TOP600/D1 上，analyst 基本面族（10/39/69）不存在可提交的构造。**
+   最好的一条是 `P0cps × SECTOR`（S 1.24 / F 0.84），距 1.58/1.0 同时差 0.34 和 0.16，
+   而且这已经是把 14 个 metric × 5 种构造 × 多种中性化 / 骨架 / blend 全试过之后的结果。
+2. **F 上不去的原因不是换手，是形状**：这些腿 TO 只有 5–12%、DD 8–14%、Ret 5–7%，
+   Margin 极薄 ⇒ fitness（= sharpe × √(|ret|/max(TO,0.125)) 量级）被压死。
+   要 F≥1.0，需要的是**ret 更高或 TO 更低的高信噪比腿**，不是再换一个基本面字段。
+3. **`analyst69` 是纯元数据族**，除了两条 EPS 估计没有任何可交易语义，
+   以后直接从候选池里剔除，别再当"冷门处女地"。
+4. 近两轮唯一能同时给出 S 1.84 / F 2.10 的是 **model 类混族**（mdl31_a1 估值 × mdl26）。
+   ⇒ **下一步要么在 model 混族里找新颖性（绕 PROD），要么换区域（但要认清门槛不降）。**
 
 
