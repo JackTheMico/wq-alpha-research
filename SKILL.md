@@ -3375,4 +3375,58 @@ python scripts/novelty_audit.py --variants v.json --min-novelty 0.35 \
     反查，并用**平台上的表达式**（不是变体名）回去匹配变体表（`verify_align.py` 已实现）。
     证据列里写明"已回核"。**变体名只是猜测，平台代码才是事实。**
 
+216. **★★★ 第一道闸是 `checks` 不是 PROD，而 `metrics.checks` 在 QUICK 响应里免费给出（2026-12-14 决定性纠错）**：
+    本轮 1171 条 `analyst10` QUICK 读数，我全程只盯 `PROD < 0.7`，**从没读过同一条响应里的 `metrics.checks`**。
+    按真实闸门重筛的结果：
+    ```
+    通过全部硬件闸门        0 条 / 1171
+    Sharpe 最大值           1.24（= LOW_SHARPE limit 1.58 差 0.34）
+    Sharpe 中位数           0.33
+    S >= 1.0                52 条   S >= 1.30   0 条
+    ```
+    ⇒ **`analyst10` 全族结构上不可提交，与 PROD 无关。** 那 20 分钟排队补读的 PROD 是在给一个
+    从来不是绑定约束的闸门做无用功（连「唯一活口 `P1cps × SECTOR` PROD 0.673」也一样 S 1.11 / F 0.71，两条硬检查全 FAIL）。
+
+    平台真实闸门（`GET /alphas/{id}` 与 `metrics.checks` 双向确认）：
+    ```
+    LOW_SHARPE         >= 1.58      <- 真正的绑定约束
+    LOW_FITNESS        >= 1.0
+    LOW_TURNOVER       >  0.01
+    HIGH_TURNOVER      <  0.70
+    LOW_2Y_SHARPE      >= 1.58     （部分批次出现）
+    LOW_SUB_UNIVERSE_SHARPE         （自指，见原则 218）
+    仅在提交后出现：IS_LADDER_SHARPE / POOL_ORTHOGONAL / MATCHES_COMPETITION
+                    / MATCHES_PYRAMID / MATCHES_THEMES / OSMOSIS_ALLOCATION
+    ```
+
+    **强制流程（顺序不可颠倒）**：
+    1. 每批 QUICK 落盘后**第一件事**读 `metrics.checks`，按 `LOW_SHARPE`/`LOW_FITNESS` 筛；
+    2. 只有通过第一步的才值得去读 PROD；
+    3. 第一步零通过的批次，**一条 PROD 都不用读**，直接记 CLOSED。
+    `simulate_batch.py` 的输出行里就有 `metrics.checks`，零额外成本。参考实现
+    `.workbuddy/tmp/d1214b/rescreen.py`（按闸门重筛全部波次并输出 Sharpe 分布）。
+
+217. **★★ `LOW_SHARPE = 1.58` / `LOW_FITNESS = 1.0` 是全局常数，换 region / universe 不会降**：
+    用最中性的 `rank(ts_delta(close, 5))`（无论信号好坏都只关心 limit）在多个 scope 上读：
+    ```
+    AMR/TOP600/D1    S=-1.00  -> LOW_SHARPE limit 1.58
+    USA/TOP3000/D1   S=-1.60  -> LOW_SHARPE limit 1.58
+    ```
+    对**负 Sharpe 的废腿**也返回 1.58 ⇒ 与 alpha 质量无关的静态常数。
+    另：**AMR 只开放少数 universe**，`TOP3000` / `TOP1000` / `TOP200` 均返回
+    `400 Universe TOPxxx is not available for instrument type EQUITY and region AMR`。
+    ⇒ 「换区域」只能换来**新的新颖性池**（绕开 PROD 饱和），**不能降低 S 门槛**。
+    把一个 S 1.2 的族搬到别的区域，它依然是 S 1.2。**换 region 前先用现有数据判断该族能否到 1.58。**
+
+218. **★★ `LOW_SUB_UNIVERSE_SHARPE` 的 limit 是自指的（≈ `0.532 × 自身 Sharpe`），不能当绝对门槛**：
+    ```
+    0.59/1.11 = 0.532   0.66/1.24 = 0.532   0.63/1.19 = 0.529
+    0.98/1.84 = 0.533   1.08/2.03 = 0.532
+    ```
+    limit 随 alpha 自己的 Sharpe 线性缩放 ⇒ 它是「子universe 与全universe 的一致性」检查
+    （本质看集中度风险），**不携带任何绝对质量信息**。
+    常见误用：拿 `LOW_SUB_UNIVERSE_SHARPE PASS` 当「这条有 alpha」的正面证据——
+    只要 Sharpe 够低，limit 也会一起变低，废腿同样 PASS（本轮 `2r9g8d3P` S 1.19 就 PASS 了 0.63）。
+    **筛质量只能看 `LOW_SHARPE` / `LOW_FITNESS` 这两个绝对值检查。**
+
 

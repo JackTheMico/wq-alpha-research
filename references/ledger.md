@@ -41,11 +41,11 @@
 | AMR | analyst4 | **CLOSED** | 0.42（混腿） | SubU ≤0.3，2Y 负 | §15.4 |
 | AMR | **analyst10 · 价值口径**（`smart_ests`/`consensus` ÷ cap，15 个 metric） | **CLOSED** | **1.09**（ebt） | **PROD 0.715–0.749 结构性撞生产库**。同 metric 的 E0/E1/K1 三条腿指标几乎相同（ebt 1.080/1.090/1.050），换构造不产生新信息；15 个 metric 间 PROD 差 <0.04 | §32.2 |
 | AMR | **analyst10 · 原始填报口径**（`ff` ÷ cap，18 个 metric） | **CLOSED** | 0.77（dps，**TO 148%**） | **PROD 0.225–0.356 够新颖，但 S 天花板 0.77**。360 条平滑实证：M20/M60/TR60/DL20/ZS120 五种骨架下 `ff` 族**一条都没进 Top-40**（最高 <0.6）。⇒ 新颖部分本来就没信号，不是被换手掩盖 | §32.3(a) |
-| AMR | **analyst10 · `pred_surps` 预测惊喜** | **BLOCKED（唯一活口）** | **1.11**（`P1cps × SECTOR`，PROD **0.673**） | S 距 D1 门槛 1.58 差 0.47。Sharpe 更高的 `P0cps × SECTOR`（1.24 / F 0.84）PROD 0.781 过不了闸。同旋钮对不同腿方向相反（P1cps 降、P0cps 升）⇒ 必须逐条读真值 | §32.4 |
+| AMR | **analyst10 · `pred_surps` 预测惊喜** | **CLOSED** | **1.11**（`P1cps × SECTOR`） | **`PROD 0.673` 是无效成绩——该条 S 1.11 / F 0.71，`LOW_SHARPE`(1.58) 与 `LOW_FITNESS`(1.0) 双 FAIL，本就不可提交**。全族 S 天花板 1.24（`P0cps × SECTOR`，同样双 FAIL）⇒ 结构上不可提交，与 PROD 无关。同旋钮对不同腿方向相反（P1cps 降 PROD、P0cps 升） | §32.4 / §32.7 |
 | AMR | **analyst10 · `smun` 分析师覆盖人数**（1qf/2qf/1yf/2yf） | **CLOSED** | 0.34 | 60 条腿均值 **0.05–0.09**，四个期间口径全部无信号 | §32.3 |
 | AMR | **analyst10 · 预期误差**（`(ff - smart_ests)/cap`） | **CLOSED** | 最好 −0.11（全负） | 取反后可达 +1.08，但 **DD 93.8% / Ret 8.1%**——PnL 是数据跳变伪影，非可交易均值回复 | §32.3(b) |
 | AMR | **analyst10 · 纯修正动量**（`Δ smart_ests / cap`） | **CLOSED** | 1.02（`group_rank(Δnet, cap十分位) × SECTOR`） | 15 口径 × 3 中性化 × 2 骨架共 120 条：`ebt`/`net`/`sal` 只到 0.92–1.02、**`roe` 只有 0.09–0.42**。单独不成赌注 | §32.5 |
-| AMR | **analyst10 · 惊喜 × 修正动量 blend**（`0.5·P1cps + 0.5·Δsmart_ests/cap`，SECTOR） | **UNTESTED（PROD 待补）** | **1.19 / F 0.89**（`2r9g8d3P`，配 `Δsal`） | 全轮最高 F（0.83–0.89），经济含义为"盈利动量"。`Δnet`/`Δebt` 变体 S 1.12–1.14 / F 0.83–0.84。**PROD 因端点排队长未读到**，次日首要任务 | §32.5 |
+| AMR | **analyst10 · 惊喜 × 修正动量 blend**（`0.5·P1cps + 0.5·Δsmart_ests/cap`，SECTOR） | **CLOSED** | **1.19 / F 0.89**（`2r9g8d3P`，配 `Δsal`） | 全轮最高 F（0.83–0.89），经济含义为"盈利动量"。但 **S 1.19 < 1.58、F 0.89 < 1.0，双 FAIL ⇒ PROD 不必再读**（原「次日补读 PROD」任务已撤销）。`Δnet`/`Δebt` 变体 S 1.12–1.14 / F 0.83–0.84 同样双 FAIL | §32.5 / §32.7 |
 | AMR | model30（SmartEstimate surprise） | **CLOSED** | 0.90 | 2Y 1.48，差 0.1 仍 FAIL | §15.4 |
 | AMR | model31（Earnings Quality） | **CLOSED** | 0.05 | 与 §14 复测一致，全负或零 | §15.4 |
 | AMR | model28 / model50 / model16 | **CLOSED** | 0.05 / 0.01 / — | 违约风险、基本面稳定性无信号 | §15.4 |
@@ -7002,7 +7002,9 @@ rank(Δroe)        × 任意中性化         S 0.09–0.42   ← roe 特别差
 经济含义成立：**"意外好" × "预期还在往上修" = 盈利动量**，与纯价值/纯修正都不同。
 `F 0.89` 是本族全轮最高。**唯一缺的是 PROD**——端点整轮回算排队：
 整轮全扫 10 轮 × 25s 只 1/19 就绪；对 `2r9g8d3P` 单独做 8 轮 × 20s 的耐心串行**仍返回空 body**。
-⇒ 判定为端点不可用，**改日补读**。**次日第一件事：对这 4 条读 PROD；若 <0.70 它们优于 `P1cps`。**
+⇒ 判定为端点不可用，**改日补读**。
+**⚠️ 该"次日补读"任务已于 §32.7 撤销**——这 4 条 S 1.12–1.19 / F 0.80–0.89，本来就过不了
+`LOW_SHARPE 1.58` / `LOW_FITNESS 1.0`，PROD 读到 0.1 也没有意义。**一条都不必再读。**
 
 ### 32.6 新增方法论（已回灌 SKILL 原则 212–215）
 
@@ -7021,5 +7023,68 @@ rank(Δroe)        × 任意中性化         S 0.09–0.42   ← roe 特别差
   内部指标自洽，但**标签是错的**，差点把「blend 强」误记成「roe 修正动量强」。
   ⇒ **任何要进账本的数字，都必须用 `GET /alphas/{id}` 的 `regular.code` + `settings` 反查一次**
   （`verify_align.py` 已实现），并把这条核验写进结论的证据列。
+
+### 32.7 ★★★ 事后总纠错：闸门是 `checks` 不是 PROD —— 1171 条零通过（2026-12-14 深夜）
+
+整轮复盘时读了一次 `metrics.checks`（**它一直躺在 `wave*.results.json` 里，零成本**），结论推翻了本轮的问题设定。
+
+**按真实闸门重筛 1171 条读数：**
+
+```
+通过全部硬件闸门        0 / 1171
+Sharpe 最大值           1.24     (LOW_SHARPE limit 1.58，差 0.34)
+Sharpe 中位数           0.33
+S >= 1.0                52 条
+S >= 1.30                0 条
+S >= 1.58                0 条
+```
+
+**平台真实闸门（`GET /alphas/{id}` 与 `metrics.checks` 双向确认）：**
+
+| check | 阈值 | 备注 |
+|---|---|---|
+| `LOW_SHARPE` | **≥ 1.58** | **真正的绑定约束** |
+| `LOW_FITNESS` | **≥ 1.0** | |
+| `LOW_TURNOVER` / `HIGH_TURNOVER` | 1% < TO < 70% | |
+| `LOW_2Y_SHARPE` | **≥ 1.58** | 部分批次出现 |
+| `LOW_SUB_UNIVERSE_SHARPE` | ≈ `0.532 × 自身 Sharpe` | **自指**，非绝对门槛 |
+| `IS_LADDER_SHARPE` / `POOL_ORTHOGONAL` / `MATCHES_*` / `OSMOSIS_ALLOCATION` | — | 仅在提交后出现 |
+
+**校准对照（都是同一账户的真实 alpha）：**
+
+| alpha | S | F | LOW_SHARPE | 说明 |
+|---|---|---|---|---|
+| `GrX560wZ`（已 ACTIVE） | 1.84 | **2.10** | PASS 1.84/1.58 | 提交后的 checks 有 13 条 |
+| `3q1vlOb0`（未提交） | 2.03 | **2.06** | PASS 2.03/1.58 | **真正"差 PROD 0.037"的那条** |
+| `KPvAA1Vk`（`P0cps × SECTOR`） | 1.24 | 0.84 | **FAIL** 1.24/1.58 | 本轮最强，仍双 FAIL |
+| `88V0m3Eo`（`P1cps × SECTOR`） | 1.11 | 0.71 | **FAIL** 1.11/1.58 | **"唯一活口"其实不可提交** |
+| `2r9g8d3P`（blend） | 1.19 | 0.89 | **FAIL** 1.19/1.58 | 同上 |
+
+**三条结论：**
+
+1. **`analyst10` 全族结构上不可提交，与 PROD 无关。** 我在 PROD 上做的全部工作
+   （20 分钟端点排队、原则 213 的轮询改造、35 条真值、4 条待补）**全部无效**——
+   因为这些腿连第一道闸都没过。`P1cps × SECTOR PROD 0.673` 是本轮唯一"过 PROD"的读数，
+   但它 S 1.11 / F 0.71，两条硬检查同时 FAIL，**不可能提交**。
+2. **`PROD_CORRELATION` 不在 `checks` 里**（连 ACTIVE 的 `GrX560wZ` 也没有）⇒
+   想白拿 PROD 数值的捷径不存在，`/correlations/prod` 是唯一来源。但它只在**通过第一道闸之后**才值得读。
+3. **`LOW_SHARPE = 1.58` / `LOW_FITNESS = 1.0` 是全局常数**：对 USA/TOP3000 上一条 S=−1.60 的
+   废腿 `rank(ts_delta(close,5))` 同样返回 1.58/1.0。而且 **AMR 只开放少数 universe**
+   （TOP3000/TOP1000/TOP200 均 `400 not available for instrument type EQUITY and region AMR`）。
+   ⇒ **换 region 只换来新颖性池，换不来更低的门槛**——S 1.2 的族搬到哪儿都是 S 1.2。
+
+**流程改造（已回灌 SKILL 原则 216–218）：**
+
+```
+QUICK 落盘 → 立刻读 metrics.checks → 按 LOW_SHARPE/LOW_FITNESS 筛
+           → 过闸者才读 PROD → 过闸者才铺量做 FULL
+           → 第一步零通过 = 整批 CLOSED，一条 PROD 都不读
+```
+参考实现：`.workbuddy/tmp/d1214b/rescreen.py`（按闸门重筛并输出 Sharpe 分布）。
+
+**对本账户的战略含义：** 近两轮真正够到 1.58/1.0 的只有 mdl31_a1 × mdl26 混族
+（`GrX560wZ` 1.84/2.10、`3q1vlOb0` 2.03/2.06），它们的瓶颈才是 PROD（0.7369–0.9059 撞库）。
+**analyst 基本面族（analyst10/39/69）给不出 F≥1.0 的形状，不是"还没试对"，是结构性的。**
+下一轮的候选供给应回到 model 类混族 + 换区域找新颖性，而不是继续在 analyst 冷门族里加条数。
 
 
