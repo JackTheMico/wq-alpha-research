@@ -49,7 +49,8 @@
   },
   "settings_axes": {
     "decay": [0, 2],
-    "neutralization": ["INDUSTRY", "SECTOR"]
+    "neutralization": ["INDUSTRY", "SECTOR"],
+    "nanHandling": ["OFF"]
   },
   "rationale": {
     "market_to_sales_ratio_last_year": "上年末市销率，取负后代表相对营收的便宜程度；单腿侦察 S=1.18 为 clean 池最强腿",

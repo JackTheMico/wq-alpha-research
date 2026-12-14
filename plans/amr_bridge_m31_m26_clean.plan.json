@@ -35,7 +35,8 @@
   },
   "settings_axes": {
     "decay": [0, 2, 4],
-    "neutralization": ["INDUSTRY", "SECTOR"]
+    "neutralization": ["INDUSTRY", "SECTOR"],
+    "nanHandling": ["OFF"]
   },
   "rationale": {
     "mdl31_pricesales_prior_qtr": "上一季度市销率，取负后代表相对营收的便宜程度；单腿侦察 S=1.03（SECTOR 口径）",
