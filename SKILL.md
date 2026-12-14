@@ -1267,6 +1267,11 @@ python scripts/preflight.py RREmY1Qe --json --skip-crowding
 - [ ] `checks` 里没有 `OLD_SIMULATION = FAIL`（否则先重模拟；实测存货重跑 9/9 全灭）
 - [ ] `CONCENTRATED_WEIGHT` PASS（单股 < 10%），多空数量合理
 - [ ] Drawdown < 15%
+- [ ] **★ QUICK 出结果后就先筛 PROD**（`GET /alphas/{id}/correlations/prod`）：
+      未 FULL、未提交的 alpha 同样返回真值（2026-12-14 实测 18/18 成功），
+      **只对 PROD<0.7 者烧 FULL**。先 FULL 再筛会白烧额度（原则 208）
+- [ ] **★ 铺量前已按数据集构成预判主题 Σ 倍率**（单数据集 ×3.0 / 跨数据集 ×2.0 × 金字塔）：
+      QUICK 不输出 `MATCHES_THEMES`，`pick_best.py` 报「主题未 PASS → ×1.0」是假阴性（原则 209）
 
 **Step 3 — 提交与确认**
 
@@ -3269,3 +3274,52 @@ python scripts/novelty_audit.py --variants v.json --min-novelty 0.35 \
     3. **要开新名额只能跨族**，靠结构差异（数据来源 / 经济逻辑）而不是参数差异。
        本轮实测仍 <0.7 的只有 `2r99pwjY`（0.6598，但 F1.62 低于质量线）——
        这正是硬性声明 7.4「无合格候选当天不交」的真实触发场景。
+
+208. **★★★ PROD 真值在 QUICK 阶段就能读，免费筛必须前移到 FULL 之前（2026-12-14 实测，改流程）**：
+    对 18 条**只有 QUICK 记录、从未 FULL、全部 UNSUBMITTED** 的 alpha 逐条
+    `GET /alphas/{id}/correlations/prod`，**18/18 全部返回有效 `max`**（无 PENDING、无 404），
+    区间 0.7369–0.9059。⇒ 读 PROD **不要求**先 FULL，也不要求有 `PROD_CORRELATION` 检查项。
+
+    **正确的排空顺序因此是三级漏斗，而不是「全量 FULL 再筛」**：
+    ```
+    QUICK 铺量（便宜） → 对所有过闸者 GET /correlations/prod（零额度） → 只对 PROD<0.7 者烧 FULL（贵）
+    ```
+    本轮违反此序，先对 3 条做 FULL 才发现 PROD 0.77–0.90，白烧 3 条 FULL。
+    原则 70 / 1816 / 1927 说「提交前必跑预筛」，本文进一步明确：**预筛的最佳时点是 QUICK 之后、
+    FULL 之前**，不是提交之前。`pick_best.py --prod` 已可直接吃 QUICK 的 alpha_id，无需改造。
+
+209. **★★ 铺量前必须按「数据集构成」预判主题，不能等 QUICK 跑完再回头查（2026-12-14 重踩原则 77）**：
+    QUICK 不输出 `MATCHES_THEMES`（原则 77 已证 400 条命中 0），所以 QUICK 阶段跑
+    `pick_best.py --prod` 会打印「主题未 PASS → ×1.0」，**这是假阴性，不是「该族拿不到倍率」**。
+    本轮的代价：1142 条 QUICK 全部在「倍率未知」前提下分诊，直到 FULL 才确认全部命中 Σ3.6。
+
+    **铺量前 30 秒的开门检查（零额度）**：
+    1. 记下 `preflight.py --themes` 的当前主主题倍率（本轮 12-14 已从 ×2.0 上调到 **×3.0**）；
+    2. 按 §22 规则算计划变体的 Σ 倍率：**单数据集命中 = ×3.0，跨数据集 = ×2.0**，再叠加金字塔；
+    3. 把「预期 Σ 倍率」写进 plan 的注释。**若预期 Σ<1 就不要铺量**——等于瞎子选族。
+
+210. **★★ 后置 wrapper 存在恒等变换，会白烧额度：`winsorize(rank(x), std=4)` 作用在已 rank 的腿上是 no-op**：
+    本批 19 条质量线候选出现**成对指标完全相同**，定位为 `W4 = winsorize(rank({OUT}), std=4)`——
+    `{OUT}` 已是 `rank` 时输出本就均匀分布，winsorize 不截断，等于同一表达式跑两遍。
+    量化：1142 条读数只有 **934 个唯一签名**，冗余 208 条（**18%**）。
+
+    **生成期的自检规则（人工可执行，`gen_matrix` 尚未自动化，待补）**：
+    - wrapper 内若出现 `rank` / `group_rank` / `zscore`，而 `{OUT}` 的最外层已是同类算子 ⇒ 判为可疑；
+    - wrapper 若只做 rank 域内的单调变换（winsorize / clamp / rank 再套 rank）⇒ 判为 no-op；
+    - 铺量前对变体文件做一次「表达式字符串去重 + 最外层算子比对」，冗余 >10% 就先修 plan。
+
+    另：本批 299 条过闸候选 **wrapper 分布 W0=299、W1–W4=0** ⇒ 强腿上加后置 wrapper 不仅无益，
+    还整体跌破闸门。「同骨架换 wrapper 扩名额」在本批被完全证伪。
+
+211. **★★ `alphaCount = 0` 不等于有信号：资产负债表存量族是市值代理（2026-12-14 `fundamental23` 证伪）**：
+    `fundamental23` 有 500 字段、`median_alpha = 0`、cov 0.72、mult 1.80，是全池最「干净」的族，
+    因此被当作打破 PROD 饱和的首选。48 条单腿侦察（24 字段 × 双向，覆盖 `intfvm` / `annfv1a` /
+    `blsm` 三种报表口径）结果：**最高 Sharpe 0.370**，中位 −0.02，**50% 为负**；
+    TO 仅 1.8–2.9% 而 **DD 28–48%**。
+
+    机制：`rank(资产负债表存量)` == `rank(规模)`，本质是**市值代理**，不是 alpha；存量字段几乎不动，
+    所以换来极低换手 + 极差 PnL 形状。⇒ **该族只能做中性化条件，不能做收益腿。**
+
+    **推广规则**：`alphaCount` 低只能说明「没人试过」，不能说明「有信号」。判一个冷门族值不值得侦察，
+    先看字段的**时间变异性**——存量（balance sheet 时点值）/ 描述性字段（排名、标记、计数）
+    做 `rank` 基本等于选规模或选风格，必须走差分（`ts_delta`）或比率（A/B）才有机会。
