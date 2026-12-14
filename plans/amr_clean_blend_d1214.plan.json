@@ -1,0 +1,77 @@
+{
+  "defaults": {
+    "region": "AMR",
+    "universe": "TOP600",
+    "delay": 1,
+    "neutralization": "INDUSTRY",
+    "truncation": 0.08
+  },
+  "atoms": {
+    "MSLY": "-1 * market_to_sales_ratio_last_year",
+    "MSPY": "-1 * market_to_sales_ratio_prev_year",
+    "MS3": "-1 * mdl31_pricesales_prior_y",
+    "MS2": "-1 * mdl31_pricesales_prior_qtr",
+    "MSCU": "-1 * market_to_sales_ratio_current",
+    "CF2": "mdl31_cf_chg_1_qtr",
+    "VALFCFQ": "mdl31_a1_fcf_mm_last_qtr / mdl26_market_cap_l",
+    "PB1": "-1 * market_to_book_ratio_prev_year",
+    "VALPBLY": "-1 * mdl31_a1_pb_last_y",
+    "PBQ1": "-1 * mdl31_a1_pb_prior_qtr",
+    "ARMGL": "mdl26_arm_arm_global_rank",
+    "ARMPREF": "star_arm_pref_earnings_score",
+    "ARMREV": "star_arm_revenue_score",
+    "ARMREC": "star_arm_recommendations_score",
+    "A10C": "anl10_cpsfy1_pred_surps_v1_5021",
+    "EST3": "avg_pct_change_estimate_quarter_earnings_90d",
+    "PRS2": "-1 * price_to_smartest_estimate_ratio_next_year_revenue",
+    "AUC14": "count_analyst_upward_revision_next_year_earnings_14d",
+    "PE1": "-1 * forward_pe_ratio_mean_12m"
+  },
+  "slot_pools": {
+    "V": ["MSLY", "MSPY", "MS3", "MS2", "MSCU"],
+    "Q": ["CF2", "VALFCFQ"],
+    "B": ["PB1", "VALPBLY", "PBQ1"],
+    "A": ["ARMGL", "ARMPREF", "ARMREV", "ARMREC"],
+    "R": ["A10C", "EST3", "PRS2", "AUC14", "PE1"]
+  },
+  "skeletons": {
+    "L3V": "rank(0.45*rank(ts_backfill({V},{W})) + 0.30*rank(ts_backfill({Q},{W})) + 0.25*rank(ts_backfill({B},{W})))",
+    "L4R": "rank(0.30*rank(ts_backfill({V},{W})) + 0.25*rank(ts_backfill({Q},{W})) + 0.20*rank(ts_backfill({B},{W})) + 0.25*rank(ts_backfill({R},{W})))",
+    "L4A": "rank(0.30*rank(ts_backfill({V},{W})) + 0.25*rank(ts_backfill({A},{W})) + 0.25*rank(ts_backfill({R},{W})) + 0.20*rank(ts_backfill({Q},{W})))",
+    "BLK": "rank(0.55*rank(0.5*rank(ts_backfill({V},{W})) + 0.5*rank(ts_backfill({Q},{W}))) + 0.45*rank(0.5*rank(ts_backfill({B},{W})) + 0.5*rank(ts_backfill({R},{W}))))",
+    "RAT": "rank(rank(ts_backfill({V},{W})) / (rank(ts_backfill({Q},{W})) + 0.5))",
+    "RSD": "rank(vector_neut(rank(ts_backfill({V},{W})), rank(ts_backfill({A},{W}))))",
+    "GATE": "trade_when(rank(ts_backfill({A},{W})) > 0.5, rank(0.60*rank(ts_backfill({V},{W})) + 0.40*rank(ts_backfill({Q},{W}))), -1)",
+    "SPR": "rank(rank(ts_backfill({V},{W})) - rank(ts_backfill({R},{W})))"
+  },
+  "axes": {
+    "W": [10, 20, 60]
+  },
+  "settings_axes": {
+    "decay": [0, 2],
+    "neutralization": ["INDUSTRY", "SECTOR"]
+  },
+  "rationale": {
+    "market_to_sales_ratio_last_year": "上年末市销率，取负后代表相对营收的便宜程度；单腿侦察 S=1.18 为 clean 池最强腿",
+    "market_to_sales_ratio_prev_year": "上一年度口径市销率，与上年末口径相邻的镜像版本，降低单字段口径依赖；单腿 S=1.09",
+    "mdl31_pricesales_prior_y": "mdl31 上年同期市销率，跨年估值锚，压低财报季节性噪声；单腿 S=1.09",
+    "mdl31_pricesales_prior_qtr": "mdl31 上一季度市销率，季度频率的营收估值锚；单腿 S=1.03",
+    "market_to_sales_ratio_current": "当期市销率，最新一期营收估值口径；单腿 S=0.93",
+    "mdl31_cf_chg_1_qtr": "单季现金流因子变动，衡量现金流质量改善幅度；单腿 S=1.12",
+    "mdl31_a1_fcf_mm_last_qtr": "mdl31 上季自由现金流（百万），与市值相除得到现金流收益率",
+    "mdl26_market_cap_l": "mdl26 总市值（对数口径），作为现金流与账面价值的标度分母",
+    "market_to_book_ratio_prev_year": "上年末市净率，取负后代表净资产相对价格的便宜程度；单腿 S=1.07",
+    "mdl31_a1_pb_last_y": "mdl31 上年末市净率，取负后为账面价值便宜度；单腿 S=0.79",
+    "mdl31_a1_pb_prior_qtr": "mdl31 上一季度市净率，取负后为季度频率的账面价值便宜度；单腿 S=0.71",
+    "mdl26_arm_arm_global_rank": "mdl26 ARM 综合评分的全球排名，融合分析师修正与估值的复合打分；单腿 S=1.13，与价值族不同源",
+    "star_arm_pref_earnings_score": "StarMine ARM 盈利优先评分，衡量盈利预测上调强度；单腿 S=0.87",
+    "star_arm_revenue_score": "StarMine ARM 营收评分，衡量营收端预测上调强度；单腿 S=0.82",
+    "star_arm_recommendations_score": "StarMine ARM 推荐评级评分，衡量卖方评级改善；单腿 S=0.77",
+    "anl10_cpsfy1_pred_surps_v1_5021": "analyst10 下一年度每股现金流预测惊喜（v1），现金流端的预测超预期幅度；单腿 S=1.09",
+    "avg_pct_change_estimate_quarter_earnings_90d": "近 90 日季度盈利预测平均变动百分比，短周期修正动量；单腿 S=1.05",
+    "price_to_smartest_estimate_ratio_next_year_revenue": "股价相对最聪明分析师下一年度营收估计的比值，取负后代表相对营收估计的便宜度；单腿 S=0.97",
+    "count_analyst_upward_revision_next_year_earnings_14d": "近 14 日上调次年度盈利预测的分析师家数，盈利修正动量广度；单腿 S=0.89",
+    "forward_pe_ratio_mean_12m": "未来 12 个月预期市盈率均值，取负后代表相对盈利预期的便宜度；单腿 S=0.88"
+  },
+  "note": "2026-12-14 新 plan：原子腿 19 条全部来自历史单腿侦察 PASS（S>=0.71）且与 .active_fields_cache.json（188 字段）无交集；8 个骨架跨 6 种方言（线性加权/嵌套分块/比值/向量正交/门控/差值），5 个族；展开 7500 条。"
+}
