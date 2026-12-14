@@ -74,8 +74,12 @@ def main() -> int:
     for r in rs:
         if a.region and r.get("region") != a.region:
             continue
-        if a.dataset and r.get("dataset") != a.dataset:
-            continue
+        if a.dataset:
+            # dataset 单元格常带中文注解（如 `**analyst10 · 价值口径**`），
+            # 精确比较会让带注解的族级行查不到 —— 去 markdown 记号后按子串匹配。
+            cell = (r.get("dataset") or "").replace("*", "").replace("`", "")
+            if a.dataset not in cell:
+                continue
         if a.keyword and not all(match(r, k) for k in a.keyword):
             continue
         hit.append(r)
