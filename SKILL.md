@@ -3507,4 +3507,22 @@ python scripts/novelty_audit.py --variants v.json --min-novelty 0.35 \
       一轮每 id 1 次即可（24–30 id ≈ 30 次/分钟，不触 60/分钟闸门）。
     - 提交前必须拿到 PROD 真值；**没读到 ≠ 可交**。
 
+225. **★★ 抬 S 的代价是 turnover：`fitness` 会被 TO 反杀（2026-12-15 实测 12 条 D8）**：
+    同一骨架（M25A/A3/SIGC/IRATE + ARM 各腿）扫出来的 S→TO 关系：
+    ```
+    S 2.02 → TO 12.8%   F 2.22
+    S 2.09 → TO 13.6%   F 2.26   ← 帕累托前沿
+    S 2.14 → TO 14.8–16.5% F 2.22
+    S 2.20 → TO 17.6%   F 2.12
+    S 2.25 → TO 19.3%   F 2.07
+    S 2.30 → TO 23.3%   F 1.94
+    S 2.32 → TO 19.2%   F 1.99（INDUSTRY，DD 7.15）
+    ```
+    ⇒ **要 S≥2.2 且 F≥2.2，得压 turnover 而不是加腿**：快变腿（`mdl26_arm_score_change_7`、
+    `star_arm_score_change_1m`）换慢变腿（`arm_score_change_60/90`、`sma_arm_score_change_30`），
+    `SIGC` 换 `SIRC`，或把 SIGC/IRATE 权重退回 10%。
+    本族帕累托前沿（全闸 PASS、verify ✅）：`N1JXxAwL` 2.09/2.26 · `RRlJj3ke` 2.09/2.24 ·
+    `rKN1pA3J` 2.15/2.22 · `akQr6x2x` 2.14/2.22 · `vRpKKA9w` 2.02/2.22（**PROD 0.675**）·
+    `xA2KqNYN` 2.32/1.99（S 最高，DD 7.15）。
+
 
