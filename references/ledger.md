@@ -7132,4 +7132,164 @@ analyst69 = 报告期元数据 + EPS 估计
 4. 近两轮唯一能同时给出 S 1.84 / F 2.10 的是 **model 类混族**（mdl31_a1 估值 × mdl26）。
    ⇒ **下一步要么在 model 混族里找新颖性（绕 PROD），要么换区域（但要认清门槛不降）。**
 
+---
+
+## §33 ★★★ model 类处女地开凿：SECTOR 中性化把 IS_LADDER 从 1.3 拉到 2.2；S 1.62 / F 1.54 / LAD 2.33 / PROD 0.680 的过闸候选（2026-12-15 上午）
+
+### 33.0 前置：本地快照只有 25 个 model 数据集，实时有 61 个
+
+`references/fields_amr_top600_delay1.json`（12003 条 / 98 dataset）里 model 类只覆盖 25 个，
+而实时 `GET /data-sets?region=AMR&universe=TOP600&delay=1&instrumentType=EQUITY`
+枚举出 **61 个 model 数据集**。逐数据集补拉 `/data-fields`（**limit 上限是 50，传 100 直接
+400 `Invalid query: pagination limit too high.`**），按 `MATRIX + coverage≥0.85 + age≥500 +
+不在 ACTIVE 池` 筛出 **14 个自由族 / 553 字段**。
+
+```
+model26 free=217  model25 free=140  model31 free=64   model30 free=23   model37 free=19
+model238 11  model28 11  model36 11  shortinterest6 11  model29 10  model33 10
+model39 10   model27 8   model38 8
+```
+
+**四个账本 grep 零命中的处女地族**：`model33`（StarMine 营收 SmartEstimate/surprise）、
+`model29`（EBITDA 同构）、`shortinterest6`（StarMine Smart Holdings rank）、
+`model27`（StarMine Credit Risk 违约概率）。
+
+### 33.1 单腿侦察 65 条（QUICK）：天花板 S=1.12，与 analyst 族同构
+
+| 腿 | S | F | TO | PROD（零额度读） |
+|---|---:|---:|---:|---:|
+| `star_ebitda_surprise_prediction_fy1` | **1.12** | 0.75 | 10.7% | 0.7558 |
+| `star_ebitda_smart_estimate_fy1/cap` | **1.07** | 0.87 | 4.0% | 0.7059 |
+| `star_rev_smart_estimate_fy1/cap` | 0.95 | 0.71 | 3.3% | 0.7041 |
+| `star_ebitda_surprise_prediction_fy2` | 0.91 | 0.55 | 10.7% | **0.6029** |
+| `star_ebitda_surprise_prediction_12m` | 0.93 | 0.58 | 10.6% | **0.6489** |
+| `star_ebitda_smart_estimate_12m/cap` | 0.92 | 0.71 | 4.1% | 0.7209 |
+| `star_rev_surprise_prediction_fy1` | 0.88 | 0.51 | 10.3% | 0.6954 |
+| `star_rev_surprise_prediction_fy2` | 0.67 | 0.34 | 10.1% | **0.5312** |
+| `star_rev_surprise_prediction_12m` | 0.74 | 0.40 | 10.0% | **0.6157** |
+| `mdl30_12_psprise_pct_f12m_eps` | 0.84 | 0.51 | 10.9% | **0.8777（最脏）** |
+| `star_ccr_implied_rating`（model27） | 0.83 | 0.48 | 9.3% | — |
+| `star_hold_country_rank`（Smart Holdings） | 0.80 | 0.46 | 16.1% | — |
+
+**与 §32 的 analyst 结论完全同构**：分析师的标准化预期类字段（surprise / SmartEstimate）
+单腿天花板就在 **1.0–1.12**，再换字段没用。**注意 PROD 分布极不均匀**：
+EPS surprise 0.8777（拥挤）vs 营收 surprise fy2 0.5312（近乎无人）——**同族内差 0.35**。
+
+**顺带扫到两条硬事实：**
+
+1. **`shortinterest6` 与 `model238` 是同一份数据**：同构字段模拟后 **5 对得到相同 `alpha_id`**，
+   且 `GET /alphas/{id}` 的 `regular.code` 一律是 `mdl238_*` 版本 ⇒ 两个数据集只是两个封装，
+   以后只测一个。
+2. **model25** 是基本面镜像（140 字段，`mdl25_vr_*` 估值 / `mdl25_rd_*` ROE / `mdl25_cfs_*` 现金流），
+   `alphaCount` 3000+ 的极多 ⇒ 已被全平台挖烂，优先级放最后。
+
+### 33.2 同数据集混腿（76 条）：S 首次破 1.58，但 ladder 挡住
+
+把 model29 的「估值腿（SmartEstimate/cap）」与「修正腿（surprise）」按 0.5/0.5、0.65/0.35 混合
+（同数据集内混合可保 Σ3.6）：
+
+| 结构 | S | F | ladder | 判 |
+|---|---:|---:|---:|---|
+| `0.4y1 + 0.3s1 + 0.3s2` | **1.67** | 1.47 | 1.30 | ladder FAIL |
+| `0.4y1 + 0.3s1 + 0.3s12` | 1.63 | 1.41 | 1.32 | ladder FAIL |
+| `0.5y1 + 0.5s1` | 1.60 | 1.40 | 1.39 | ladder FAIL |
+| `0.5y12 + 0.5e12`（跨 model30） | 1.46 | 1.22 | **1.58** | S FAIL |
+| `0.5y1 + 0.5s1` + ts_mean(20) | 1.32 | 1.06 | 1.51 | — |
+
+⇒ **S 与 ladder 是两个目标**，单纯加腿只能抬 S（ladder 1.3）。
+
+### 33.3 ★★★ SECTOR 中性化把 ladder 从 1.3 拉到 2.2（本轮最重要的可复用发现）
+
+同一表达式只把 `neutralization` 从 `INDUSTRY` 换成 `SECTOR`：
+
+| 结构 | INDUSTRY（S / ladder） | SECTOR（S / ladder） |
+|---|---|---|
+| `0.4y12+0.3e12+0.3s1` | — | **1.69 / 2.24** |
+| `0.5y1+0.5s1` | 1.60 / 1.39 | 1.57 / **2.28** |
+| `0.5y1+0.5e12` | — | 1.55 / **2.30** |
+| `0.5y12+0.5e12` | — | 1.51 / **2.25** |
+| `0.4y1+0.3s1+0.3s2` | 1.67 / 1.30 | `0.4y1+0.3s1+0.3s2` 化：**1.63 / 2.03** |
+
+**ladder / S 比：INDUSTRY ≈ 0.78（原则 77 的老读数），SECTOR ≈ 1.3–1.5。**
+机理推测：`IS_LADDER_SHARPE` 是跨子区间一致性检查，SECTOR 中性化把多腿混合的
+「行业共同暴露」剥掉，年际稳定性显著提升；代价是 SubU 比值从 ~1.3 掉到 1.0–1.1
+（limit 是 0.53×S，仍然 PASS）。
+
+⇒ **以后凡是「S≥1.58 但 IS_LADDER FAIL」的候选，先换 SECTOR 再谈调权重。**
+
+### 33.4 PROD 是响应面，不是族级常数（6 轮迭代把 0.7752 压到 0.6800）
+
+首条全绿候选 `d5YNjjwx`（S 1.69 / F 1.64 / LAD 2.24）PROD 0.7752 被拦。
+把每条腿的 PROD 单独读出来（**GET 免费，零额度**）后，6 轮定向改造：
+
+| 轮 | 条数 | 过闸（S/F/LAD） | 最高 S | 备注 |
+|---|---:|---:|---:|---|
+| 单腿侦察 | 65 | 0 | 1.12 | 4 个处女地族 |
+| 混腿 A | 76 | 0 | 1.67 | ladder 1.3 挡 |
+| 混腿 B（加 SECTOR） | 58 | 1（`d5YNjjwx`） | 1.72 | PROD 0.7752 |
+| 混腿 C（换低 PROD 腿） | 25 | 3 | 1.70 | PROD 0.6915–0.7876 |
+| 混腿 D（压 e12 权重） | 22 | 3 | 1.64 | PROD 0.7224–0.7550 |
+| 混腿 E（第 4 腿 / y2） | 12 | 6 | 1.67 | PROD 0.6800 首次出现 |
+| 混腿 F（y2 sweep） | 14 | 6 | 1.68 | **PROD 0.6723 最低** |
+
+**同一族内的 PROD 排序（单腿，2026-12-15 读数）：**
+`mdl30 f12m eps surprise 0.8777` > `ebitda surprise fy1 0.7558` >
+`ebitda SE fy2 0.7268` > `ebitda SE 12m 0.7209` > `ebitda SE fy1 0.7059` >
+`rev SE fy1 0.7041` > `rev surprise fy1 0.6954` > `ebitda surprise 12m 0.6489` >
+`rev surprise 12m 0.6157` > `ebitda surprise fy2 0.6029` > `rev surprise fy2 0.5312`。
+
+**同一结构、不同权重，PROD 能在 0.673–0.768 之间摆动**（`0.4y2/0.3e12/0.3r1` = 0.680，
+`0.35y12/0.3e12/0.35r1` = 0.7237）⇒ **不要把 PROD 当族级常数，要按结构逐条读**。
+
+### 33.5 当前可提交候选（QUICK 全闸 + PROD ≤ 0.70）
+
+| alpha | 表达式 | S | F | ladder | TO | PROD |
+|---|---|---:|---:|---:|---:|---:|
+| `vRZW2vYz` | `0.4y2 + 0.3e2 + 0.3r1` | 1.60 | 1.51 | 2.11 | 9.5% | **0.6723** |
+| `P0xkgOox` | `0.4y2 + 0.25e12 + 0.35r1` | 1.59 | 1.50 | 2.29 | 9.4% | 0.6785 |
+| `YP8RbOVA` | `0.4y2 + 0.3e12 + 0.3r1` | **1.62** | **1.54** | **2.33** | 9.5% | 0.6800 |
+| `RR9G615e` | `0.35y2 + 0.25e12 + 0.2r1 + 0.2r12` | 1.58 | 1.47 | 2.13 | 9.6% | 0.6820 |
+| `E5N9vkr9` | `0.4y12 + 0.3e12 + 0.3r1` | 1.60 | 1.52 | 2.29 | 9.4% | 0.6915 |
+
+符号：`y*` = `rank(ts_backfill(star_ebitda_smart_estimate_*,10)/cap)`（model29 估值腿）、
+`s*` = `rank(ts_backfill(star_ebitda_surprise_prediction_*,10))`（model29 修正腿）、
+`e*` = `rank(ts_backfill(mdl30_12_psprise_pct_*_eps,10))`（model30 EPS 修正腿）、
+`r*` = `rank(ts_backfill(star_rev_surprise_prediction_*,10))`（model33 营收修正腿）;
+全部 `neutralization=SECTOR, decay=0, region AMR/TOP600/D1, truncation 0.08, nanHandling OFF`。
+
+**主题倍率**：均跨 `model29 × model30 × model33` 三个数据集 ⇒ 只吃第一个的 ×2.0 + MODEL 金字塔 1.6
+= **Σ2.6**。纯 model29 的 `58rPQwno`（S 1.63/LAD 2.03）能拿 Σ3.6，但 PROD 0.7876 过不了。
+
+### 33.6 结论
+
+1. **model 类里的 StarMine 预期族（model29/30/33）单腿天花板 = 1.12**，与 analyst10 同构；
+   **唯一破 1.58 的路子是「估值腿 × 修正腿」混腿**（§30 的 mdl31_a1 × mdl26 结论在 4 个新族上复现）。
+2. **SECTOR 中性化是 ladder 的免费倍增器**（1.3 → 2.2–2.3），当 S 够而 ladder 不够时先换它。
+3. **PROD 可用单腿读数预测并优化到 0.67 左右**（Σ2.6 下）。跨数据集是代价：单数据集纯 model29
+   的 PROD 反而更高（0.7876）——因为 model29 的估值腿本身就 0.71。
+4. 候选 `YP8RbOVA` / `vRZW2vYz` 已送 FULL 定稿（见下轮实录）；**提交需用户显式授权**。
+
+### 33.7 FULL 定稿（2 条，2026-12-15 上午，未提交）
+
+| 候选 | FULL alpha | S | F | TO | Ret | DD | Margin | ladder | 主题 | PROD |
+|---|---|---|---:|---:|---:|---:|---:|---|---|---:|
+| `YP8RbOVA` | **`LLE05VE1`** | 1.62 | 1.54 | 9.5% | 11.32% | 15.2% | 24‱ | 2.33 | AMR/D1 Theme ×2.0 + AMR/D1/PV Pyramid ×1.4 | **0.6800** |
+| `vRZW2vYz` | **`XgVdRmvm`** | 1.60 | 1.51 | 9.5% | 11.08% | 13.1% | 23‱ | 2.11 | 同上 | **0.6723** |
+
+FULL checks（18 项）：
+- 硬闸全 PASS：`LOW_SHARPE 1.62/1.58`、`LOW_FITNESS 1.54/1.0`、`LOW_TURNOVER 0.095/0.01`、
+  `HIGH_TURNOVER 0.095/0.7`、`CONCENTRATED_WEIGHT PASS`、`LOW_SUB_UNIVERSE_SHARPE 1.12/0.86`、
+  `IS_LADDER_SHARPE 2.33/2.02`、`MATCHES_PYRAMID PASS`、`MATCHES_THEMES PASS`。
+- WARNING / PENDING（不阻断）：`POOL_ORTHOGONAL −0.85/1.58`（负值方向健康，与既有 3 条 ACTIVE 一致）、
+  `MATCHES_COMPETITION`、`OSMOSIS_ALLOCATION`、第二条 `MATCHES_THEMES`；
+  `SELF_CORRELATION` / `DATA_DIVERSITY` / `PROD_CORRELATION` / `REGULAR_SUBMISSION` 为 PENDING
+  （提交时才回算，PROD 已用 `/correlations/prod` 免费读到：**0.6800 / 0.6723**）。
+
+⚠️ **主题是 `×2.0 + PV Pyramid ×1.4 = Σ2.4`**，不是预期的 ×3.0+/MODEL 1.6 ——
+因为跨了 `model29 × model30 × model33` 三个数据集（§79 ⑤：跨数据集只叠第一个）。
+纯 model29 能拿 Σ3.6 但 PROD 0.7876 过不了，**两全其美在本族不可得**。
+
+**待办**：本轮提交额度已用完（1/1），两条候选留待下一次 EST 日重置后由用户显式授权提交；
+先交 `LLE05VE1`（S/F/DD 都更好），被 PROD 拦再交 `XgVdRmvm`。
+
 

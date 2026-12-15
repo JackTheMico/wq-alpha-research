@@ -1797,5 +1797,53 @@ QUICK 落盘 → 立刻读 metrics.checks → 按 LOW_SHARPE/LOW_FITNESS 筛
 **`analyst` 基本面族根本给不出 F≥1.0 的形状**。近两轮唯一够到门槛的只有 model 类混族。
 下一轮该回到 model 混族 + 换区域找新颖性，而不是继续在 analyst 冷门族里堆条数。
 
+---
+
+## 2026-12-15 上午：model 类处女地（§33）—— 一天拿到第一条全绿灯的 model 混腿
+
+上一段结尾的结论是「回到 model 混族」。这一天照着做了，而且比预想更顺：
+
+**1) 先修地基：本地快照漏了 60% 的数据集。**
+快照里只有 25 个 model 数据集，实时 `/data-sets` 有 61 个。补拉时踩到
+`/data-fields` 的 limit 上限是 50（传 100 直接 400）。筛出 14 个自由族 / 553 字段，
+其中 **4 个账本 grep 零命中**：model33（营收 SmartEstimate）、model29（EBITDA 同构）、
+shortinterest6（Smart Holdings rank）、model27（Credit Risk）。
+
+**2) 单腿侦察 65 条：天花板 1.12，和 analyst 族一模一样。**
+最好的两条腿是 `star_ebitda_surprise_prediction_fy1`（S 1.12）和
+`star_ebitda_smart_estimate_fy1/cap`（S 1.07）。这验证了 §32 的判断：
+分析师预期类字段的单腿天花板就是 1.0–1.1，**换字段没用，只有混腿**。
+
+顺带两个副产品：`shortinterest6` 与 `model238` 是同一份数据的两个封装
+（5 对字段拿到相同的 alpha_id，平台 code 全是 mdl238_*）；model25 是基本面镜像，alphaCount 3000+。
+
+**3) 混腿第一轮就破 1.58 —— 但卡在 ladder。**
+估值腿 × 修正腿（同数据集 model29 内）在 76 条里给出 S 1.67，但 `IS_LADDER_SHARPE` 只有 1.30。
+反过来「S 只有 1.46」的那条 ladder 是 1.58。两条腿在路上互相拉扯。
+
+**4) 转折点是中性化。**
+抱着试一试的心态把 `neutralization` 从 INDUSTRY 换成 SECTOR，**ladder 直接从 1.3 跳到 2.24**。
+同一批里所有 SECTOR 版本 ladder 都在 2.2–2.3，而 INDUSTRY 版本全是 1.2–1.4。
+这是这一轮最有价值的单一发现：**ladder 的免费倍增器不是加腿，是中性化粒度**。
+代价是 `LOW_SUB_UNIVERSE_SHARPE` 从 1.3 掉到 1.0–1.1（limit 自指，仍 PASS）。
+
+**5) 然后被 PROD 拦，才学会 PROD 怎么读。**
+第一条全绿候选 `d5YNjjwx`（S 1.69 / F 1.64 / LAD 2.24）PROD 0.7752。
+把每条单腿的 PROD 单独读（免费）后，看到同族内 0.53–0.88 的巨大差异：
+mdl30 EPS surprise 0.8777（脏）vs model33 营收 surprise fy2 0.5312（近乎无人）。
+接着 4 轮定向改造——换腿、压权重、加第 4 腿、换 y1→y2、换 e12→e2——
+把 PROD 从 0.7752 一路压到 **0.6723**（S 1.60 / F 1.51 / ladder 2.11）与 **0.6800**（S 1.62 / F 1.54 / ladder 2.33）。
+
+**6) FULL 定稿两条，等授权提交。**
+`LLE05VE1`（1.62/1.54/LAD 2.33/DD 15.2%/PROD 0.680）与 `XgVdRmvm`（1.60/1.51/LAD 2.11/PROD 0.6723）。
+主题是 `AMR/D1 Theme ×2.0 + PV Pyramid ×1.4 = Σ2.4`——跨了三个数据集的代价。
+纯 model29 那条（Σ3.6）PROD 0.7876 过不了，**匿名性与倍率在这族不可兼得**。
+
+**这一轮的方法论收获（已回灌 SKILL 219-221 / 账本 §33）：**
+- `IS_LADDER_SHARPE` FAIL → **先换 SECTOR 中性化**；
+- **PROD 是「结构×权重」的响应面**，用免费单腿读数反向配比，别把它当族级常数；
+- 本地快照会漏 60% 数据集，实时 `/data-sets` + `/data-fields?limit=50` 才是全集；
+- 同源封装的两个数据集（shortinterest6 / model238）会共用 alpha_id，只测一个。
+
 
 

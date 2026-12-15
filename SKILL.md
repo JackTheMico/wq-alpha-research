@@ -3435,4 +3435,34 @@ python scripts/novelty_audit.py --variants v.json --min-novelty 0.35 \
     只要 Sharpe 够低，limit 也会一起变低，废腿同样 PASS（本轮 `2r9g8d3P` S 1.19 就 PASS 了 0.63）。
     **筛质量只能看 `LOW_SHARPE` / `LOW_FITNESS` 这两个绝对值检查。**
 
+219. **★★★ `IS_LADDER_SHARPE` 的免费倍增器是 SECTOR 中性化（2026-12-15 model 类混腿实测）**：
+    同一表达式只换 `neutralization`：
+    ```
+    INDUSTRY  0.5*y1 + 0.5*s1          S 1.60 / ladder 1.39   （比 0.78）
+    SECTOR    0.5*y1 + 0.5*s1          S 1.57 / ladder 2.28   （比 1.45）
+    INDUSTRY  0.4*y1 + 0.3*s1 + 0.3*s2 S 1.67 / ladder 1.30
+    SECTOR    0.4*y1 + 0.3*e12+ 0.3*s1 S 1.69 / ladder 2.24
+    ```
+    ⇒ 「S≥1.58 但 `IS_LADDER_SHARPE` FAIL」时，**第一动作是换 SECTOR 中性化**，
+    不是调权重/加腿。代价：`LOW_SUB_UNIVERSE_SHARPE` 比值从 1.3 掉到 1.0–1.1
+    （limit 自指 0.53×S，仍 PASS）。
+    机理：ladder 是跨子区间的一致性检查，SECTOR 剥掉行业共同暴露后年际稳定性大幅提升。
+
+220. **★★★ PROD 不是族级常数，是「结构 × 权重」的响应面（2026-12-15 实测，6 轮把 0.7752 压到 0.6723）**：
+    同一族内单腿 PROD 相差 0.35（eps surprise 0.8777 vs 营收 surprise fy2 0.5312）；
+    **同一结构不同权重 PROD 能在 0.673–0.768 间摆动**。
+    做法：① 每条单腿都免费读一次 PROD（`GET /alphas/{id}/correlations/prod`，零额度）；
+    ② 用低 PROD 腿替换高 PROD 腿；③ 压高 PROD 腿权重；④ 每轮改完立刻复读 PROD。
+    实测配方：`0.4*y2 + 0.3*e2 + 0.3*r1` → PROD 0.6723（S 1.60 / F 1.51 / ladder 2.11）。
+
+221. **★★ 实时 `/data-sets` 才是数据集全集，本地快照会漏 60%（2026-12-15 实测）**：
+    快照 `fields_amr_top600_delay1.json` 里 model 类只有 25 个数据集，实时有 **61 个**；
+    且 `/data-fields` 的 **`limit` 上限是 50**（传 100 直接 400
+    `Invalid query: pagination limit too high.`）。
+    做法：`GET /data-sets?region=..&universe=..&delay=1&instrumentType=EQUITY` 分页枚举全量，
+    再逐 dataset 补 `/data-fields`（limit=50，`offset += len(page)`）。
+    ⚠️ 另一条并行的硬事实：**`shortinterest6` 与 `model238` 是同一份数据**
+    （5 对同构字段模拟后拿到**同一个 `alpha_id`**，`regular.code` 都是 `mdl238_*` 版本）
+    ⇒ 同源封装的两个数据集只测一个。
+
 
