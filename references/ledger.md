@@ -7471,3 +7471,19 @@ SIGC/IRATE 权重回到 10%）比加腿有效。D6/D7 里 `M25A33/A3 42/ARM60 05
 D7/D8 的 `2.09–2.15 / F 2.22–2.26` 已是本族 S-F 前沿，再加参数不划算。
 
 
+
+### 34.12 ✅ 提交记录（2026-12-15 13:54 CST / dateSubmitted 2026-12-15T00:54:27-05:00 ET）
+
+- **提交**：`vRpKKA9w`（AMR/TOP600/d1/SECTOR/de0，`0.35*M25A + 0.45*A3 + 0.10*SIGC + 0.10*IRATE`）
+  - `S 2.02 / F 2.22 / TO 12.8% / Ret 15.48% / DD 11.76% / Margin 24.2‱`
+  - 校验：全 PASS（SubU 1.25/1.07、ladder 2.28/2.02、CW PASS），主题 AMR/D1 ×2.0 + AMR/D1/PV Pyramid ×1.4 = Σ2.4
+  - `preflight` GO；`pick_best` QF 5.33 排名第一（池内唯一入池 ✅）；`submit_one.py` 复核 PASS
+  - **提交后**：`status=ACTIVE`，`self=0.487`，`prod=0.675`（< 0.70）；POST ×5 即出结果
+- **顺延说明**：池里 F 更高的四条 `N1JXxAwL`(F2.26)、`RRlJj3ke`(F2.24)、`rKN1pA3J`/`npe1xVMx`(F2.22)
+  在提交时刻 `GET /correlations/prod` 仍返回 `200 + 空 body`（未就绪，不可验证），故不满足
+  「PROD<0.7 已实测」的资格；`vRpKKA9w` 是**已实测 PROD<0.7 的候选里 QF 第一**，按 §7.3 顺延提交。
+- **同批 PROD 实测**（`prod_found.jsonl`）：`vRZW75Qd` 0.6971、`N1LYZ9Yw` 0.682、`ZYgOJGJd` 0.6856、
+  `58rPKdZo` 0.6337、`vRpKKA9w` 0.675。
+- **今日额度**：提交前 `今日(ET) 已提交 0 / 上限 1` → 本次用掉 1/1。
+- 附：model26 未测高覆盖字段单腿侦察 24 条，最高 `mdl26_sma_arm_country_rank` S1.20/F0.92、
+  `mdl26_p_yld_pct_stm_fy1` S0.99/F0.77 —— 单腿过不了闸，无可用正交腿（该族放弃）。
