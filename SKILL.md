@@ -3465,4 +3465,46 @@ python scripts/novelty_audit.py --variants v.json --min-novelty 0.35 \
     （5 对同构字段模拟后拿到**同一个 `alpha_id`**，`regular.code` 都是 `mdl238_*` 版本）
     ⇒ 同源封装的两个数据集只测一个。
 
+222. **★★★ `model25`（Earnings Quality）是 model 类最强骨架：`mdl25_is_9v/cap` 单腿 S 1.49 / F 1.33（2026-12-15 实测）**：
+    82 条单腿 QUICK 里 `mdl25_is_9v /cap`（EBITDA yield）是全 model 族最高单腿——只差 0.09 就过
+    `LOW_SHARPE 1.58`，F 1.33 已过线，`LOW_SUB_UNIVERSE_SHARPE` 0.88/0.79、ladder 2.06 全 PASS。
+    其余单腿：`is_42v`(NI yield) 1.21、`is_41v`(EBIT yield) 1.19、`is_61v` 1.18、`is_5v`(Revenue yield) 1.14、
+    `ro_6v`(A/R turnover，反向) −0.92、`rd_11v` 0.88。
+    **四腿骨架（`M25A`）**：
+    ```
+    0.50*rank(ts_backfill(mdl25_is_9v,10)/cap)   # EBITDA yield
+    +0.25*rank(ts_backfill(mdl25_is_52v,10))     # NI 1Qtr Diff %
+    +0.15*rank(ts_backfill(mdl25_rp_51v,10))     # Pretax Margin
+    +0.10*rank(ts_backfill(mdl25_is_5v,10)/cap)  # Revenue yield（SubU 缓冲腿）
+    ```
+    同族三波（40+40+35 条）把它推到 S 1.78 / F 1.68（SUBINDUSTRY 提 S，SECTOR 同式 S 1.57）。
+    ⚠️ `--max-same-op` / `--max-complexity` 给小会把长表达式变体**静默丢弃**（本轮 82 条只落地 73）；
+    多腿表达式一律给 `--max-same-op 12 --max-complexity 40`。
+
+223. **★★★★ 破 F 2.0 要靠「三层叠加」：model25 骨架 × StarMine 预期三腿 × 正交腿（2026-12-15 实测）**：
+    每加一层都有明确台阶（全部 SECTOR / decay 0 / AMR TOP600 D1）：
+    | 结构 | S | F |
+    |---|---:|---:|
+    | 纯 `M25A` 四腿 | 1.75–1.78 | 1.65–1.68 |
+    | `0.35 M25A + 0.65 A3`（§33 的 `y2+e12+r1`） | 1.83 | 1.93 |
+    | `0.35 M25A + 0.45 A3 + 0.10 SI_GC + 0.10 IRATE` | **2.02** | **2.22** |
+    | …+ `0.05 ARM60`（model26 修正动量） | 2.09 | 2.24 |
+    | …+ `0.05 ARM60 + 0.05 ARM7` | **2.20** | 2.12 |
+    正交腿池：`star_hold_global_change_rank` / `star_hold_region_change_rank`（Smart Holdings 变动 rank）、
+    `star_ccr_implied_rating`（CCR 隐含评级）、`mdl26_arm_score_change_60/90/7`、
+    `mdl26_sma_arm_score_change_30`、`star_arm_score_change_1m`。
+    **`mdl26_arm_score_change_30` 不存在**（只有 `sma_` 前缀那条），别再照名字类推。
+    **ARM 腿性价比最高：5% 权重换 +0.03~0.12 S、F 稳在 2.2+**。
+    `SUBINDUSTRY` 在这套多腿混合上是**负作用**（S 1.78→1.91 但 F 1.65）；`INDUSTRY` 版 S 更高、
+    DD 显著更低（6.9 vs 10.7），代价 F 低 0.15。
+
+224. **★★★ PROD 端点会「全局熄火」再「逐条就绪」；轮询必须 append-only（2026-12-15 实测 30 分钟）**：
+    - 12:14–12:40 期间对**任何** alpha（含 ACTIVE）都是 `200 + 空 body + Retry-After 1.0`（0.3s 返回）；
+      **不是你的候选有问题**，别再反复重跑仿真验证。
+    - 12:31 起**按创建时间逐条就绪**（约 10–20 分钟后）：本轮 5 条真值 0.6337 / 0.6856 / 0.682 / 0.6971 / 0.675。
+    - **多个 poller 进程用 read-modify-write 写同一个 `prod_poll.json` 会互相覆盖丢结果** →
+      改 `prod_found.jsonl` **append-only**（一条一行，启动回读），单进程，45–60s 一轮，
+      一轮每 id 1 次即可（24–30 id ≈ 30 次/分钟，不触 60/分钟闸门）。
+    - 提交前必须拿到 PROD 真值；**没读到 ≠ 可交**。
+
 

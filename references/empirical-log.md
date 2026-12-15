@@ -1845,5 +1845,47 @@ mdl30 EPS surprise 0.8777（脏）vs model33 营收 surprise fy2 0.5312（近乎
 - 本地快照会漏 60% 数据集，实时 `/data-sets` + `/data-fields?limit=50` 才是全集；
 - 同源封装的两个数据集（shortinterest6 / model238）会共用 alpha_id，只测一个。
 
+---
+
+## 2026-12-15 中午 · model25 骨架 × 分析师预期 × ARM 修正动量：从「差 0.09 过闸」到 S 2.20 / F 2.26
+
+**1) 用户说「先不提交，还没到下午一点，继续挖」。先找最强单腿。**
+82 条 model25 单腿（QUICK，73 条落地）：`mdl25_is_9v /cap`（EBITDA yield）
+**S 1.49 / F 1.33 / TO 4.6% / Ret 10.0% / DD 8.3%**，唯一 FAIL 是 `LOW_SHARPE 1.58`——
+离过闸只差 0.09，是 model 类挖到现在最强的单腿。8 条别的腿全在 1.2 以下。
+
+**2) 同族混腿三波（40+40+35）：S 1.78 / F 1.68。**
+四腿骨架 `0.5*E + 0.25*NID + 0.15*MAR + 0.10*S`（EBITDA yield / NI 1Qtr Diff% / Pretax Margin /
+Revenue yield）先到 S 1.75，同表达式换 `SUBINDUSTRY` 到 1.78。
+踩过的坑：`LOW_SUB_UNIVERSE_SHARPE` 的 limit 是 `0.532×S` 自指 → S 抬太猛反而卡死；
+结论是挑 SubU 比值高的腿当缓冲（price/sales 类比值 0.83–0.95）。
+
+**3) 跨族：把 §33 的 StarMine 预期三腿 A3 拖进来 → S 1.85 / F 1.93。**
+`0.35 M25A + 0.65 A3`（A3 = 0.3*EBITDA SE FY2 + 0.4*EPS surprise 12m + 0.3*Rev surprise FY1，
+SECTOR）→ S 1.83 / F 1.93，PROD 后来读到 **0.6856**；0.30/0.70 INDUSTRY 版 S 1.85 / F 1.81，
+**PROD 0.6337**（更轻）。
+
+**4) 加正交腿，F 第一次破 2.0。**
+`+0.10 SI_GC`（Smart Holdings 全球变动 rank）→ 1.92 / 2.07；`+0.10 IRATE`（CCR 隐含评级）→ 1.91 / 2.08；
+再叠加两者（D5）→ **S 2.02 / F 2.22**（`vRpKKA9w`，FULL 后 verify ✅，**PROD 0.675 PASS**）。
+
+**5) model26 的 ARM 修正动量是「性价比最高正交腿」。**
+`mdl26_arm_score_change_60/90/7`、`mdl26_sma_arm_score_change_30`、`star_arm_score_change_1m`
+每条**只给 5% 权重**就 +0.03~0.12 S、F 稳在 2.2+：
+`+ARM60 05` → 2.09 / 2.24；`+ARM30 05` → 2.10 / 2.21；`+ARM60 05 + ARM7 05` → **2.20 / 2.12**；
+`M25A33/A3 42 + ARM60 05` → 2.09 / **2.26**。INDUSTRY 版 2.19 / 2.07 但 **DD 只有 6.91**、ladder 2.38。
+⚠️ `mdl26_arm_score_change_30` 不存在（只有 `sma_` 前缀），别照名字类推。
+
+**6) PROD 端点今天中午「熄火」了 30 分钟。**
+12:14–12:40 对任何 alpha（含 ACTIVE）都是 `200 + 空 body + Retry-After 1.0`，0.3s 返回。
+12:31 后开始按创建时间逐条就绪（约 10–20 分钟后）。踩的坑：**两个 poller 进程同时写同一个
+`prod_poll.json`（read-modify-write）会互相覆盖丢结果** → 改 append-only `prod_found.jsonl` + 单进程。
+
+**这一轮的收获（已回灌 SKILL 222-224 / 账本 §34）**：
+- model25 = model 类最强骨架（`mdl25_is_9v/cap` 单腿 1.49）；
+- 破 F 2.0 要「三层叠加」：基本面收益质量 × 分析师修正 × 正交腿（持仓变动 / 隐含评级 / ARM 动量）；
+- ARM 修正动量 5% 权重即见效，是本轮最划算的正交腿；
+- PROD 空 body 是**全局**的，不是候选问题；轮询要 append-only，一条都没读到就别谈提交。
+
 
 

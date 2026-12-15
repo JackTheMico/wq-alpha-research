@@ -7292,4 +7292,145 @@ FULL checks（18 项）：
 **待办**：本轮提交额度已用完（1/1），两条候选留待下一次 EST 日重置后由用户显式授权提交；
 先交 `LLE05VE1`（S/F/DD 都更好），被 PROD 拦再交 `XgVdRmvm`。
 
+---
+
+## §34 ★★★★ model25（Earnings Quality）骨架 × StarMine 预期三腿 × ARM 修正动量：S 2.20 / F 2.26 / 全闸 PASS（2026-12-15 中午，13:00 重置前）
+
+用户指令：「先不提交，还没到下午一点，先继续挖掘更多高质量的 alpha」。
+本轮 12:00–12:45 用剩余 QUICK 额度（3562 → 3308）在 model 类里推到新高度：
+**首次拿到 F≥2.0 且 S>2.0 的 FULL 候选，且第一条 PROD 真值 0.675 已确认过线。**
+
+### 34.1 model25 单腿侦察（82 条 QUICK，73 条落地）
+
+`model25` = Earnings Quality，AMR/TOP600/D1 下 425 字段（含 `mdl25_is_*` / `mdl25_rp_*` / `mdl25_rd_*` /
+`mdl25_ro_*` / `mdl25_bs_*`）。表达式 `rank(ts_backfill(F,10)[/cap])`，`neutralization=INDUSTRY, decay=0`。
+
+| 字段 | 语义 | S | F | TO | Ret | DD | SubU | ladder |
+|---|---|---:|---:|---:|---:|---:|---|---|
+| `mdl25_is_9v/cap` | EBITDA yield | **1.49** | 1.33 | 4.6% | 10.0% | 8.3% | 0.88/0.79 | 2.06/2.02 |
+| `mdl25_is_42v/cap` | NI yield | 1.21 | — | — | — | — | — | — |
+| `mdl25_is_41v/cap` | EBIT yield | 1.19 | — | — | — | — | — | — |
+| `mdl25_is_61v/cap` | NI cont-ops yield | 1.18 | — | — | — | — | — | — |
+| `mdl25_is_5v/cap` | Revenue yield | 1.14 | — | — | — | — | — | — |
+| `mdl25_ro_6v` | A/R turnover（反向） | −0.92 | — | — | — | — | — | — |
+| `mdl25_rd_11v` | Leverage | 0.88 | — | — | — | — | — | — |
+
+**`mdl25_is_9v /cap` 是 model 类目前最强单腿**（S 1.49，离 `LOW_SHARPE 1.58` 只差 0.09，且 F 1.33 已过线；
+唯一 FAIL 是 LOW_SHARPE）。9 条因单条仿真卡死（progress=0.35 超 900s，alpha 404）未落地。
+⚠️ 生成器里 `--max-same-op` / `--max-complexity` 给太小会把长表达式变体静默丢掉（本轮改 12/40）。
+
+### 34.2 model25 同族混腿三波（40 + 40 + 35 条）：S 推 1.78 / F 1.68
+
+骨架配方（**`M25A`**，四腿）：
+```
+M25A = 0.50*rank(ts_backfill(mdl25_is_9v,10)/cap)      # E  EBITDA yield
+     + 0.25*rank(ts_backfill(mdl25_is_52v,10))         # NID NI 1Qtr Diff%
+     + 0.15*rank(ts_backfill(mdl25_rp_51v,10))         # MAR Pretax Margin
+     + 0.10*rank(ts_backfill(mdl25_is_5v,10)/cap)      # S   Revenue yield
+M25C = 同骨架但 S 权重 0.15
+```
+- 第二波 40 条：12 条 ALL PASS，最高 `E5N9MpnJ`（0.5E+0.25NID+0.15MAR+0.10S，SECTOR）
+  **S 1.750 / F 1.650 / TO 5.6% / Ret 11.16% / SubU 0.93(=limit) / ladder 2.27**。
+- 第三波 35 条：34 条过闸，**S 1.78 / F 1.68**（`vRZW75Qd`，同表达式换 `SUBINDUSTRY`；同批 SECTOR 版 S 1.57）。
+- **SubU 的 limit = 0.532×S 自指**（原则 218）：S 抬太猛会把 SubU 卡死 → 选 SubU 比值高的腿
+  （price/sales 类比值 ~0.83–0.95，是本族的「缓冲腿」）。
+
+### 34.3 跨族：M25A × §33 的 StarMine 预期三腿 `A3`（19+18+12 条）：S 1.85 / F 1.93
+
+```
+A3 = 0.3*rank(ts_backfill(star_ebitda_smart_estimate_fy2,10)/cap)   # model29 EBITDA SE FY2
+   + 0.4*rank(ts_backfill(mdl30_12_psprise_pct_f12m_eps,10))        # model30 EPS surprise 12m
+   + 0.3*rank(ts_backfill(star_rev_surprise_prediction_fy1,10))     # model33 Rev surprise FY1
+```
+| 变体 | 结构 | S | F | PROD（后半段免费读到） |
+|---|---|---:|---:|---:|
+| `58rPKdZo` | 0.30 M25A + 0.70 A3，INDUSTRY | 1.85 | 1.81 | **0.6337** |
+| `ZYgOJGJd` | 0.35 M25A + 0.65 A3，SECTOR | 1.83 | 1.93 | **0.6856** |
+| `N1LYZ9Yw` | 0.40 M25A + 0.60 A3，SECTOR | 1.82 | 1.93 | **0.682** |
+| `MPdJEzNz` | 0.30 M25A + 0.70 A3，INDUSTRY（同 58rPKdZo 骨架改权） | 1.87 | 1.81 | — |
+
+### 34.4 加正交腿 D4（14 条）→ **F 首次破 2.0**
+
+正交腿（都是 `rank(ts_backfill(X,10))`）：
+`SI_GC = star_hold_global_change_rank`（Smart Holdings 全球变动 rank）、
+`SI_RC = star_hold_region_change_rank`、`IRATE = star_ccr_implied_rating`（CCR 隐含评级）。
+
+- `j2oq7V09` = 0.35 M25A + 0.55 A3 + 0.10 SI_GC，SECTOR → **S 1.92 / F 2.07**
+- `wp30rNE1` = 同上换 SI_RC → 1.91 / 2.07
+- `3q18NGpZ` = 同上换 IRATE → 1.91 / 2.08，但 DD 15.07 > Ret 14.87（PnL 形态不可接受）
+- `rK9Zx0j3` = +0.05 SI_GC 的 INDUSTRY 版 → S 1.95 / F 1.93 / DD 8.10（形态最好，F<2.0）
+
+### 34.5 D5（9 条）：SIGC + IRATE 叠加 → **S 2.02 / F 2.22**，FULL `vRpKKA9w` PROD 0.675 ✅
+
+| QUICK 名 | 结构 | S | F | TO | Ret | DD | SubU | ladder |
+|---|---|---:|---:|---:|---:|---:|---|---|
+| `D5_M25A35_A3_45_SIGC10_IRATE10` | 0.35 M25A + 0.45 A3 + 0.10 SI_GC + 0.10 IRATE，SECTOR | **2.02** | **2.22** | 12.8% | 15.48% | 11.76% | 1.25/1.07 | 2.28/2.02 |
+| `D5_M25A35_A3_45_SIGC10_SIRC05_IRATE05` | +SIRC 0.05 | 2.00 | 2.04 | 14.5% | 15.14% | 11.34% | 1.16/1.06 | 2.25 |
+| `D5_M25A35_A3_50_SIGC10_IRATE05` | | 1.98 | 2.18 | 12.4% | 15.12% | 12.87% | 1.17/1.05 | 2.31 |
+| `D5_M25A35_A3_50_SIRC10_IRATE05` | | 1.97 | 2.16 | 12.6% | 15.16% | 13.43% | 1.16/1.04 | 2.22 |
+
+**FULL `vRpKKA9w`（F4_SIGC10_IRATE10）**：S 2.02 / F 2.22 / TO 12.8% / Ret 15.48% / DD 11.76% /
+SubU 1.25（limit 1.07）/ ladder 2.28（limit 2.02）/ `CONCENTRATED_WEIGHT` PASS /
+`verify_align` ✅（平台 `regular.code` 与变体名一致，SECTOR/de0）/ **PROD 0.675（PASS）**。
+主题：AMR/D1 Theme ×2.0 + AMR/D1/PV Pyramid ×1.4 = Σ2.4。
+
+### 34.6 D6（14 条）：注入 model26 ARM 修正动量 → S 2.14 / F 2.24
+
+`mdl26_arm_score_change_60 / 90`、`mdl26_sma_arm_score_change_30`、`mdl26_arm_score_change_7`、
+`star_arm_score_change_1m`、`star_arm_rec_mean_change30`（**注意 `mdl26_arm_score_change_30` 不存在**，
+只有 `sma_` 前缀那条）。**5% 权重即 +0.03~0.12 S，F 上 2.2+**，是本轮最划算的正交腿。
+
+| QUICK | 结构 | S | F | TO | DD | SubU |
+|---|---|---:|---:|---:|---:|---|
+| `pwMqwXbb` | M25A30/A3 45/SIGC10/IRATE10/ARM7 05 | 2.14 | 2.11 | 16.5% | 10.82% | 1.32/1.13 |
+| `le5LepdN` | ... + ARM30(sma) 05 | 2.10 | 2.21 | 14.2% | 11.03% | 1.29/1.11 |
+| `E58Z5O10` | ... + ARM60 05 | 2.09 | 2.24 | 13.8% | 11.88% | 1.25/1.11 |
+| `RRlJR3Ob` | 同 vRpKKA9w 换 INDUSTRY | 2.14 | 2.07 | 14.3% | 7.35% | 1.43/1.13 |
+| `MPejPMjL` | M35/A3 45/SIGC10/IRATE15 | 2.04 | 2.22 | 13.2% | 10.38% | 1.31/1.08 |
+
+FULL 定稿（全部 `verify_align` ✅）：
+`RRlJj3ke` 2.09/2.24、`JjWVMwgE` 2.10/2.21、`KP5Kladg` 2.14/2.11、`npe1xVMx` 2.04/2.22。
+
+### 34.7 D7（12 条）：ARM 腿组合 → **S 2.20 / F 2.26**
+
+| QUICK | 结构 | S | F | TO | Ret | DD | SubU | ladder |
+|---|---|---:|---:|---:|---:|---:|---|---|
+| `npe1pKNq` | +ARM60 05 + ARM7 05 | **2.20** | 2.12 | 17.6% | 16.36% | 10.73% | 1.31/1.17 | 2.41 |
+| `npe1xpzw` | ARM60 05，INDUSTRY | 2.19 | 2.07 | 15.2% | 13.63% | **6.91** | 1.41/1.16 | 2.38 |
+| `RRlJRVmn` | +ARM60 05 + ARM30 05 | 2.15 | 2.22 | 15.0% | 15.96% | 10.95% | 1.28/1.14 | 2.36 |
+| `1YlqYxwz` | M25A33/A3 42 + ARM60 05 | 2.09 | **2.26** | 13.6% | 15.87% | 11.17% | 1.24/1.11 | 2.37 |
+| `0mNbmRMp` | +ARM60 10 | 2.13 | 2.21 | 14.8% | 15.92% | 11.84% | 1.24/1.13 | 2.40 |
+| `mL0PLgm2` | ARM60 08 | 2.10 | 2.24 | 13.9% | 15.86% | 11.88% | 1.25/1.11 | 2.37 |
+
+FULL 定稿（全部 `verify_align` ✅）：`GrKq1krO` 2.20/2.12、`xA2KORAJ` 2.19/2.07（DD 6.91）、
+`rKN1pA3J` 2.15/2.22、`N1JXxAwL` 2.09/2.26。
+
+**观察**：`SUBINDUSTRY` 对这套多腿混合是负作用（`WjoEjqZZ` S 1.91/F 1.65）；`INDUSTRY` 版
+S 更高、DD 明显更低（6.91 vs 10.7）、但 F 低 0.15。
+
+### 34.8 PROD 端点本轮两次「全局空 body」
+
+- 12:14–12:40 之间，对**任何** alpha（含 ACTIVE 的 `GrX560wZ`）`GET /alphas/{id}/correlations/prod`
+  都返回 `200 + Content-Length: 0 + Retry-After: 1.0`（0.3s 返回，不是限流）。
+- 12:31 之后开始**逐条就绪**（约创建后 10–20 分钟）：本轮读到的 5 条真值——
+  `58rPKdZo` 0.6337、`ZYgOJGJd` 0.6856、`N1LYZ9Yw` 0.682、`vRZW75Qd` 0.6971、**`vRpKKA9w` 0.675**。
+- 工程教训：**多进程同时写同一个 `prod_poll.json` 会互相覆盖丢结果**（旧 poller 的 read-modify-write）；
+  改成 **append-only `prod_found.jsonl`**（每成功一条 append 一行，启动时回读），并只跑单进程。
+  轮询间隔 45–60s、每 id 1 次/轮，24–30 个 id ≈ 30 次/分钟，不触发 60/分钟闸门。
+
+### 34.9 结论
+
+1. **model25 的 EBITDA yield + 四腿骨架是 model 类的「主腿」**；单腿 1.49 就是全族最高，
+   配平后能直接过 `LOW_SHARPE 1.58`（无需外部腿）。
+2. **真要破 2.0 得靠「三层叠加」**：model25 骨架（基本面收益质量）× StarMine 预期三腿（分析师修正）
+   × 正交腿（持仓变动 / CCR 隐含评级 / ARM 修正动量）。缺任何一层都停在 S 1.85 / F 1.93。
+3. **ARM 修正动量（model26）是本轮性价比最高的正交腿**：5% 权重换 +0.05~0.12 S、F 2.2+。
+4. **PROD 仍是唯一不可控变量**：已确认 `vRpKKA9w`（S2.02/F2.22/Σ2.4）PROD **0.675 PASS**；
+   full5/full6 那 8 条的 PROD 在 13:00 重置前尚未就绪，需后续续读。
+5. `verify_align` 在 SUBINDUSTRY 上会误报「变体名 vs 平台真身」——以平台 `settings.neutralization` 为准。
+
+**待办**：用户未授权提交（「先不提交……还没到下午一点」）。13:03 CST 额度重置后，
+若获授权，首选 **`vRpKKA9w`**（S 2.02 / F 2.22 / PROD 0.675 / 全闸 PASS / verify ✅），
+次选 `RRlJj3ke`/`rKN1pA3J`/`N1JXxAwL`（F 2.22–2.26，待 PROD 读数）。
+
 
