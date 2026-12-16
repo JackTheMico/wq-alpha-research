@@ -35,6 +35,14 @@ Sharpe 2.05 / Fitness 2.22 / Margin 65.5‱ 也照样被拒；这一项在 QUICK
     python scripts/preflight.py RREmY1Qe --json
 
 退出码：0 = 至少一个 GO；1 = 全部 NO-GO；2 = 运行错误。
+
+⚠️ 判定口径（2026-12-16 纠错）
+--------------------------------
+本脚本输出是【本地保守预判】，不是平台真值。字段年龄 <500 天、Fitness<2.0
+都可能是误杀：410–420 天字段实测可 ACTIVE（SKILL.md 原则 226），PROD 0.7
+是字面硬阈值。被 PROD_CORRELATION / LOW_DURATION 403 拒交不消耗当日额度，
+因此当 GO=0 或候选稀缺时，应附「值得真试」清单，授权后逐条真提交，
+不要把本地预判包装成「无候选」结论。
 """
 from __future__ import annotations
 
@@ -444,6 +452,14 @@ def main(argv: Optional[list[str]] = None) -> int:
             print(render(res))
         go = [r for r in results if r["verdict"] == "GO"]
         print(f"{'=' * 68}\nGO {len(go)} / {len(results)}")
+        if not go:
+            print(
+                "⚠️  这是【本地保守预判】，不是平台判定。字段 <500 天 / F<2.0 都可能是误杀：\n"
+                "    · 410–420 天字段实测可 ACTIVE（SKILL.md 原则 226）；PROD 0.7 是字面硬线\n"
+                "    · 被 PROD_CORRELATION / LOW_DURATION 403 拒交【不消耗当日额度】\n"
+                "    · 用户授权时可把零 FAIL、PROD<0.7 的条目逐条真提交试，命中 ACTIVE 即停\n"
+                "    · 报「0 条可提交」时必须注明是按本地闸门的预判，并附「值得真试」清单"
+            )
     return 0 if any(r["verdict"] == "GO" for r in results) else 1
 
 

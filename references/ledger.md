@@ -7596,3 +7596,34 @@ M30PS1 0.65 / REVSP12 0.65 / REVSP2 0.61 / EPSSE2 0.56 / EPSSE12 0.42 / EPSSE1 0
   且 `OPREF`（0.40 权重）单独撑起头部所有 10 条 → 后续轮次重点看权重分布是否被单一腿主导。
 - 54 条可提交全部是「F < 2.0 质量线」被标 ❌ 而非硬失败；按用户口径（严禁提交）只记录不提交。
 - 静态检查通过后剩余 4299 条，继续排空。
+
+---
+
+## §36 ★★★★ 本地闸门误报「0 条可提交」，真提交第一条即 ACTIVE：`3qkbNoNZ`（2026-12-16）
+
+**本轮最重要产出不是 alpha，而是流程纠错**：此前基于本地闸门报出「可提交候选 = 0」，用户要求「把现有候选都尝试提交」后，
+第一条真提交就 ACTIVE。两处本地硬结论被平台实测推翻，已同步进 `SKILL.md` 原则 226 / §7.1 / §7.5 / §9.1、`checks.md`。
+
+**提交过程（当日额度 1/1）**
+
+| 顺序 | alpha_id | 本地预判 | PROD 端点 max | 平台判定 |
+|---|---|---|---|---|
+| 1 | `1YlbqaZQ` | F1.53 / 全≥500天 / 零FAIL | **0.7089** | ❌ 403 `PROD_CORRELATION=0.7089`，额度未消耗 |
+| 2 | `3qkbNoNZ` | F1.68 / **含 410 天字段** / 零FAIL | **0.6997** | ✅ **ACTIVE**（dateSubmitted 2026-12-16 01:46 EST） |
+
+**`3qkbNoNZ` 最终读数**：S 1.88 / F 1.68 / TO 7.79% / Ret 9.97% / DD 8.59% / Margin 25.59‱ /
+PROD **0.6997** / SELF 0.5678 / 主题 AMR/D1 ×2.0 + MODEL Pyramid ×1.6 / checks 全绿（IS_LADDER 2.12/2.02）。
+表达式：`rank(0.55*rank(0.5*rank(ts_backfill(-1*market_to_sales_ratio_current,60))+0.5*rank(ts_backfill(mdl31_cf_chg_1_qtr,60))) + 0.45*rank(0.5*rank(ts_backfill(-1*market_to_book_ratio_prev_year,60))+0.5*rank(ts_backfill(anl10_cpsfy1_pred_surps_v1_5021,60))))`
+提交方式：`submit_one.py --no-quality --do-submit`（F 1.68 < 2.0，依据用户当轮「都尝试提交」的显式授权降级）。
+
+**两处认知修正**
+
+1. **410 天字段的 `LOW_DURATION` 是保守误判**：本条用的正是 `market_to_sales_ratio_current` 与
+   `market_to_book_ratio_prev_year`（约 410 天），平台按实际可回测历史判定，未拒。
+   此前 v2/v3 为替换这两个字段烧了大量仿真，v3 Fitness 反降到 1.41–1.57，属无效迭代。
+   50 天字段必拒（原则 37），**410–420 天是灰区，只能真提交判定**。
+2. **PROD 判定在本账户本日是字面 0.7**：0.7089 拒、0.6997 过。历史 ≈0.74 的 PASS 记录保留但不作为放行依据。
+
+**流程教训（写入原则 226）**：本地 `preflight` 年龄闸门、`F≥2.0` 质量线都是自设护栏，不是平台真值；
+被 PROD/LOW_DURATION 403 拒交**不消耗当日额度**。本地判 0 时应输出「预判 0 条 + 值得真试清单」，
+并在授权后逐条真提交，而不是把预判包装成定论。全程未在数据层面造假，错在把保守先验当硬规则。

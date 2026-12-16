@@ -470,6 +470,18 @@ Sharpe 2.05、Fitness 2.22、Margin 65.5‱、SubU PASS，质量线全过，仍�
 2. `preflight` 会用字段年龄兜底阻断（`crowding_prior(...)['min_age_days']`）；
 3. 追"最新 onboard"时要把这条算进去——**新字段在 500 天前只能研究，不能变现**。
 
+**⚠️ 修正（2026-12-16）：上面的「不能变现」是本地保守先验，不是平台实测硬规则。**
+
+| 反例 | 字段年龄 | 结果 |
+|---|---|---|
+| `3qkbNoNZ`（AMR/TOP600/D1）用 `market_to_sales_ratio_current` + `market_to_book_ratio_prev_year` | 约 410 天 | **提交成功 ACTIVE**，checks 全绿，未触发 `LOW_DURATION` |
+| `1YWxwRmK`（EUR）用 `oth335_combined_all_region_hedge` | 418 天 | **ACTIVE** |
+
+- `dateCreated` 是**代理值**，平台按**字段实际可回测历史**判定；两者不等价。
+- 50 天历史确实必拒（上方 analyst15 实测）；**410–420 天是灰区，只能靠真提交判定**。
+- 被 `LOW_DURATION` 403 拒绝**不消耗每日提交额度**。⇒ 本地因年龄判 0 时，把 PROD<0.7 / 零 FAIL 的候选**逐条真提交试一次**，
+  不要把预判包装成「无候选」结论。详见 `SKILL.md` 原则 226。
+
 **PROD_CORRELATION 的不可预测性（2026-10-30 实测，重要）**
 
 本地护栏只能拿自己的 ACTIVE 池当日收益算相关，它近似的是 `SELF_CORRELATION`，**对 `PROD_CORRELATION` 毫无预测力**：

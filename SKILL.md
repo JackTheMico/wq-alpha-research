@@ -235,7 +235,7 @@ python scripts/novelty_audit.py --variants v.json --min-novelty 0.35 \
 | Margin | **≥ 10‱**（0.001） | 收益盖不住手续费 |
 | Drawdown | **≤ Returns** | `DD > Ret` 的形态本身就是负贡献 |
 | IS checks | **零 FAIL**（ladder 类 `WARNING` 且 `value < limit` 同样算 FAIL） | |
-| 字段年龄 | 最年轻字段 **≥ 500 天** | 否则提交必 `LOW_DURATION` |
+| 字段年龄 | 最年轻字段 **≥ 500 天**（选字段时的保守先验） | ⚠️ **不是提交必拒条件**：`dateCreated` 是代理值，410–420 天字段实测可 ACTIVE（原则 226）。低于 500 天只会降低优先级，**不要据此直接判候选死刑**；候选稀缺时逐条真提交试（拒交不耗当日额度） |
 | 主题 | **至少命中一个 PASS 主题**（拿得到 multiplier）。同一 alpha 上那些作用域不符的 `WARNING`/`PENDING` 主题条不影响判定——AMR 账户每个 alpha 都会带一条 ASI Power Pool 的 WARNING |
 
 ### 7.2 排序：唯一允许的选优方式
@@ -285,9 +285,12 @@ python scripts/novelty_audit.py --variants v.json --min-novelty 0.35 \
 **降级前必须先排掉的两类假候选**（2026-12-13 各踩一次）：
 
 - **字段年龄陷阱**：`pick_best.py` 的 `--skip-duration` 不能省。r26 三条
-  `F≥2.0 + PROD PASS` 全线死于「最年轻字段 407 天 < 500 天」——
+  `F≥2.0 + PROD PASS` 曾因「最年轻字段 407 天 < 500 天」被本地判死——
   2025-11 那批新字段（`market_to_sales_ratio_last_quarter`、`global_percentile_rank_score`、
   `cashflow_factor_score_change_1q`、`accrual_factor_score_current`）要到 2027-03 才满 500 天。
+  ⚠️ **但该判断是本地保守先验，不是平台实测**：2026-12-16 同批 410 天字段
+  （`market_to_sales_ratio_current`、`market_to_book_ratio_prev_year`）真提交成功 ACTIVE（原则 226）。
+  ⇒ 这里只降优先级、**不删候选**；本地判 0 时保留这批做真提交试，别再提前报「无候选」。
 - **家族自占位**：账户在 AMR 已有 12 条 ACTIVE，任何「某条 ACTIVE 的变体」本地相关都 0.83–1.00
   （`Wj3V3pwx` 族改压缩后 0.965–1.000）。⇒ 造候选前先把全部 ACTIVE 的族列出来
   （`GET /users/self/alphas?status=ACTIVE` 看 `regular.code`），**新结构必须与全部 ACTIVE 都不同族**。
@@ -1245,8 +1248,9 @@ python scripts/preflight.py RREmY1Qe --json --skip-crowding
 > EUR/TOPCS1600「`0.55*rank(ts_delta(anl39_xlcxspemtt,150))+0.45*rank(ts_delta(anl39_qtanbvps,126))`」
 > （SUBINDUSTRY/d0，2026-11-29）**0.7431（FAIL）**。加 25% `rank(anl4_sadaf_fcf_mean)` 变成
 > `0.4125E+0.3375B+0.25F` 后（同设置）**0.7354（PASS ACTIVE）**——差 0.008 即跨过判定线。
-> 注意：判定书展示的 limit 恒为 0.7 但**不是字面硬阈值**，实测真实门槛在 0.735–0.743（≈0.74），
-> 别把目标设成 <0.7；这几族裸版本已饱和，要用就按 §8.4 混正交族。
+> 注意：判定书展示的 limit 恒为 0.7；历史 2025-11/12 曾实测真实门槛在 0.735–0.743（≈0.74），
+> 但 **2026-12-16 本账户 AMR 反证：0.7089 被拒、0.6997 通过，0.7 就是字面硬阈值**（原则 226）。
+> ⇒ **一律按 0.7 保守执行，不得拿 ≈0.74 作为放行依据**；这几族裸版本已饱和，要用就按 §8.4 混正交族。
 
 ### 9.2 Checklist
 
@@ -1276,7 +1280,8 @@ python scripts/preflight.py RREmY1Qe --json --skip-crowding
 **Step 3 — 提交与确认**
 
 - [ ] **已用 `pick_best.py` 对当期候选池排序，要交的就是 `QF` 排序第一**（或因 PROD 顺延，且已记录顺延位数）
-- [ ] **入池资格六项全过**：`F≥2.0` / `Margin≥10‱` / `DD≤Ret` / 零 FAIL / 字段 ≥500 天 / 主题 PASS（硬性声明 7.1）
+- [ ] **入池资格六项全过**：`F≥2.0` / `Margin≥10‱` / `DD≤Ret` / 零 FAIL / 字段 ≥500 天 / 主题 PASS（硬性声明 7.1）。
+      ⚠️ 若整体判 0 且**用户已授权降级**，字段 <500 天一项按原则 226 转「真提交试」清单，不当作绝对否决
 - [ ] **已读过这条的 `PROD_CORRELATION` 实测值**（`GET /alphas/{id}/correlations/prod`，< 0.7 才交）；
       严禁用「提交」去探测 PROD
 - [ ] 已获取**所有** alpha（含 ACTIVE / UNSUBMITTED），而非只有本次模拟
@@ -1326,7 +1331,7 @@ python scripts/preflight.py RREmY1Qe --json --skip-crowding
 34. **成功提交的 POST 次数是失败的 20–80 倍**：FAIL 通常 1–3 次 POST 就给 403；成功要 40–80 次 200 才转 `ACTIVE`。`max_posts ≥ 60`，且循环内每 5–10 次查一次 `GET /alphas/{id}`，见 `ACTIVE` 立刻收工（§7.7.2 坑五）。
 35. **PASS 之后永远读不到 prod corr 的数值**：判定书只在 FAIL 时回传数字，ACTIVE 上 `is.prodCorrelation` 恒 0.0。报告里只能写"已过线"，不能写具体值（§7.7.2 坑四）。
 36. **质量优先于数量，别"为了交而交"**：质量差的因子交多了会把 Value Factor 打到 0.10，之后交再多也救不回来。只看 **Fitness / Margin / Returns / Drawdown**：**Fitness ≥ 2.0 才交**（2.5+ 才是好的 regular alpha），**Margin ≥ 10‱**（30‱+ 更佳），DD > Returns 直接否。平台 `LOW_FITNESS=1.0` 只是允许提交，不是值得提交（§5.1.1.1）。
-37. **新 onboard 字段攒满 500 天之前只能看、不能交**：提交时 `LOW_DURATION = 可回测天数 / 500`，而这一项在 QUICK/FULL 的 `is.checks` 里**完全不出现**（2026-11-13 实测 analyst15 `ebg_sector_18mo_marketcap_percent`：仅 50 天历史，S 2.05 / F 2.22 / Margin 65.5‱ 全绿，提交仍被拒）。选字段时用快照 `dateCreated` 年龄先卡 `≥ 500 天`，`preflight` 也会用字段年龄提前阻断；追"最新上线"必须把这条算进去。
+37. **新 onboard 字段攒满 500 天之前高风险，但「必拒」是本地保守先验**：提交时 `LOW_DURATION = 可回测天数 / 500`，而这一项在 QUICK/FULL 的 `is.checks` 里**完全不出现**（2026-11-13 实测 analyst15 `ebg_sector_18mo_marketcap_percent`：仅 50 天历史，S 2.05 / F 2.22 / Margin 65.5‱ 全绿，提交仍被拒）。选字段时用快照 `dateCreated` 年龄先卡 `≥ 500 天`，`preflight` 也会用字段年龄提前阻断。**修正（2026-12-16）**：410–420 天字段实测提交成功（原则 226）；50 天必拒、**410 天灰区只能真提交判定**，禁止仅凭年龄判候选死刑。
 38. **开工第一件事是列主题，并按「倍率 × 可达性」选战场**：先 `python scripts/preflight.py --themes`（`MATCHES_THEMES` 的 `themes[].name/multiplier` 是唯一窗口，`/themes` 404；零额度），记下每个主题的 `multiplier / region / delay / universe / result`。**主题外跑出来的 alpha 一律没有 multiplier**（判定书 `Theme EUR/D1 TOPCS1600 Theme does not match with multiplier of 2`）。主题为空、多个同倍率难分、或用户指定区外 → **停下来问用户**。`gate_report` / `preflight` 默认把「主题已生效但未命中」当阻断，复盘时用 `theme=False` / `--no-theme` 关闭。完整 SOP 见 §8.5。
 39. **开挖前先检索社区与历史库，骨架按插槽扫描而非照抄单一模板**：先 `python scripts/kb.py search <关键词>` / `kb.py pull "ATOM template" -n 10` 把论坛最新模板入库，再按 `compare_op ∈ {subtract, divide, vector_neut} × ts_op ∈ {ts_mean, ts_rank, ts_zscore} × (d1,d2) ∈ {(5,60),(20,120),(20,250)}` 做插槽扫描（至少 9 条），不要只跑 `vector_neut+ts_mean` 一种。调优旋钮见 `references/templates-core.md` §4.1.4：提 Sharpe 用降噪/rank，降换手用 hump/clamp/加长窗口，提覆盖用 `ts_backfill`（仅限稀疏基本面/新闻，勿用于价量）。
 40. **QUICK 模式 alpha 不能提交**：`POST /alphas/{id}/submit` 直接 `400 {"detail":"Cannot submit QUICK mode alphas"}`。选中候选后必须用 **FULL 模式重跑同一表达式**再交（2026-11-14 实测 `zqdX6a0R` → FULL `vRAa38Jb`，指标完全一致，约 4 分钟）。
@@ -3524,5 +3529,24 @@ python scripts/novelty_audit.py --variants v.json --min-novelty 0.35 \
     本族帕累托前沿（全闸 PASS、verify ✅）：`N1JXxAwL` 2.09/2.26 · `RRlJj3ke` 2.09/2.24 ·
     `rKN1pA3J` 2.15/2.22 · `akQr6x2x` 2.14/2.22 · `vRpKKA9w` 2.02/2.22（**PROD 0.675**）·
     `xA2KqNYN` 2.32/1.99（S 最高，DD 7.15）。
+
+226. **★★★★ 本地闸门是「保守预判」不是平台真值：410 天字段能提交、PROD 0.7 是字面硬线 —— 别把预判当定论（2026-12-16 决定性纠错）**：
+    本轮先按本地闸门报出「可提交候选 = 0」，用户要求真提交后第一条即 ACTIVE，暴露两处系统性误判：
+
+    | 本地预判 | 平台实测 | 后果 |
+    |---|---|---|
+    | `market_to_sales_ratio_current` / `market_to_book_ratio_prev_year` 约 410 天 < 500 ⇒「提交必 `LOW_DURATION`」 | `3qkbNoNZ` 用这两个字段**提交成功 ACTIVE**（S 1.88 / F 1.68 / PROD 0.6997 / checks 全绿），未触发 `LOW_DURATION` | 把本来能交的候选提前划掉，误报「0 条可提交」 |
+    | PROD 真实门槛 ≈0.74、判定书 0.7 非字面线（§9.1、原则 92） | `1YlbqaZQ` PROD **0.7089 被拒**、`3qkbNoNZ` **0.6997 通过** ⇒ 本账户当日 0.7 就是字面硬阈值 | 按 ≈0.74 放行会白费提交 |
+
+    **流程教训比单个数字重要**：`dateCreated` 年龄是**保守代理**，`preflight` 的年龄闸门、`F≥2.0` 质量线都是**本地自设护栏**；
+    平台只认真实提交。而 **被 `PROD_CORRELATION` / `LOW_DURATION` 403 拒绝不消耗每日额度**（只花时间），所以：
+
+    - 本地闸门判 0 或候选稀缺时，**不要直接下「无候选」结论**：把「PROD<0.7 且检查零 FAIL」的条目**逐条真实提交试一次**，
+      让平台给判定，命中 ACTIVE 立即停。`--no-quality` 降级需用户当轮授权。
+    - 试之前先零额度读 `/correlations/prod` 排序（端点 `max` = 判定真值），从最可能成功者开始；PROD≥0.7 直接跳过。
+    - 报「0 条可提交」时必须注明「按本地闸门的预判」，并附一份「值得真试」清单，不能把预判包装成定论。
+    - 年龄反例不止这一条：EUR 的 `oth335_combined_all_region_hedge`（418 天）也在 ACTIVE `1YWxwRmK` 中使用成功。
+      50 天字段确实必拒（原则 37），**410–420 天是灰区，只能靠真提交判定**，禁止仅凭 `dateCreated < 500` 判死刑。
+    - PROD 的历史 ≈0.74 记录（0.7354/0.7409 PASS）保留，但**不得作为放宽依据**；一律按 0.7 保守执行。
 
 
