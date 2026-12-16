@@ -7487,3 +7487,112 @@ D7/D8 的 `2.09–2.15 / F 2.22–2.26` 已是本族 S-F 前沿，再加参数�
 - **今日额度**：提交前 `今日(ET) 已提交 0 / 上限 1` → 本次用掉 1/1。
 - 附：model26 未测高覆盖字段单腿侦察 24 条，最高 `mdl26_sma_arm_country_rank` S1.20/F0.92、
   `mdl26_p_yld_pct_stm_fy1` S0.99/F0.77 —— 单腿过不了闸，无可用正交腿（该族放弃）。
+
+
+## §35 ★★★ 排空日：原主力 plan 撞 ACTIVE 池被静态拦截 → 新建 model25×StarMine×ARM plan，第 1 轮 640 条 / 54 条可提交 / S 1.97 F 1.81（2026-12-16 下午）
+
+用户指令：「把 BRAIN 当天 5000 次仿真额度跑到地板（不是跑一轮就收工）」。本日主力 plan 更换为
+`plans/amr_m25_starmine_bridge.plan.json`（commit `134ad3e`），排空日志
+`/home/jackwy/codes/wqb/WQB-workspace/.workbuddy/tmp/simdrain/drain_d1216c.log`。
+
+### 35.1 原主力 plan `amr_bridge_m31_m26` 被静态检查整轮拦截（640 条报销）
+
+- 第 1 次 `sim_drain --plan plans/amr_bridge_m31_m26.plan.json`：`simulate_batch` 静态检查失败
+  （`market_to_sales_ratio_last_quarter` / `cashflow_factor_score_change_1q` / `book_value_per_share_prev_year` /
+  `mdl31_a1_pricesales_current` / `global_percentile_rank_score` 等原子腿已在 ACTIVE 池中），退出码 1，整轮 640 条未发出。
+  ⚠️ 但 `sim_drain` 仍把**陈旧的 `round_01.results.json`** 当本轮产出打印分诊（gotcha 复现）→ 误记 2 行账本，已手工清除。
+- 结论：`references/fields_amr_top600_delay1.json` 快照 12003 条与实时字段不同步（缺 `mdl25_*` 等 live 字段），
+  用 `.workbuddy/tmp/fetch_live.py` 拉 model25/26/29/30/33/36/38 字段（+850 条）合并进快照后才过静态检查。
+- 原 A*（model31 单数据集 ×3）/ B*（model31×model26 跨数据集 ×2）两族**本日无产出**（被 ACTIVE 池拦截，未仿真）；
+  其 `MATCHES_THEMES.multiplier` 3.0 / 2.0 的对比本日不适用。
+
+### 35.2 新 plan：先集合差，再 47 腿单腿侦察（经验 121 / 126）
+
+集合差 = 候选字段池（live 拉取）− `.active_fields_cache.json`（ACTIVE 197 tokens / 71 字段）。
+侦查：`recon_d1216.plan.json` 47 腿 × RAW/S5/S60 × decay{0,2} × INDUSTRY。
+**通过（最好 S ≥ 0.71，按 S 降序）**：
+
+| 腿 | 字段 | S | F | TO |
+|---|---|---:|---:|---:|
+| M25EB | `mdl25_is_41v / cap` | **1.17** | 0.94 | 4.6% |
+| M25NI | `mdl25_is_42v / cap` | 1.16 | 0.86 | — |
+| EBTSP1 | `star_ebitda_surprise_prediction_fy1` | 1.14 | 0.76 | 10.5% |
+| M25NICO | `mdl25_is_61v / cap` | 1.11 | 0.80 | — |
+| EBTSE1 | `star_ebitda_smart_estimate_fy1 / cap` | 1.10 | 0.90 | — |
+| EBTSE12 | `star_ebitda_smart_estimate_12m / cap` | 0.96 | 0.76 | — |
+| ARMCHG1 | `star_arm_score_change_1m` | 0.95 | 0.37 | 24.8% |
+| REVSE1 | `star_rev_smart_estimate_fy1 / cap` | 0.94 | 0.70 | — |
+| REVSE2 | `star_rev_smart_estimate_fy2 / cap` | 0.93 | 0.71 | — |
+| REVSE12 | `star_rev_smart_estimate_12m / cap` | 0.91 | 0.68 | — |
+| EBTSP2 | `star_ebitda_surprise_prediction_fy2` | 0.90 | 0.54 | — |
+| ARMARM30 | `mdl26_arm_arm_score_change_30` | 0.95 | 0.37 | 24.8% |
+| EBTSP12 | `star_ebitda_surprise_prediction_12m` | 0.93 | 0.58 | — |
+| EPSSP12 | `star_eps_surprise_prediction_12m` | 0.88 | 0.55 | — |
+| M25ROE | `mdl25_ro_*`(ROE) | 0.85 | 0.57 | — |
+| M30PS2 | `mdl30_12_psprise_pct_fy2_eps` | 0.76 | 0.43 | — |
+| EPSSP2 | `star_eps_surprise_prediction_fy2` | 0.76 | 0.43 | — |
+| ARMCHG60 | `mdl26_arm_score_change_60` | 0.72 | 0.30 | — |
+
+**FAIL（全部弃腿）**：model36 信用风险族 `star_sr_*` 全灭（SRGLOBAL 0.04 / SRREGION 0.08 / SRPROFIT 0.07 /
+SRGROWTH 0.64 / SRLEV −0.43 / SRLIQ −0.16 / SRCOV −0.07）；model25 质量子分全灭（EQAC 0.48 / EQCF 0.37 /
+EQREG 0.50 / DPS 0.32 / ROE4 0.32 / ROA 0.04 / PM 0.48 / FCFEV 0.56 / EBITQ 0.64 / EBITDAQ 0.51）；
+M30PS1 0.65 / REVSP12 0.65 / REVSP2 0.61 / EPSSE2 0.56 / EPSSE12 0.42 / EPSSE1 0.33 / ARMREC −0.41。
+
+### 35.3 plan 结构：三槽混腿 × 8 骨权重 × 3 wrapper × 3 中性化
+
+- `V` 估值槽：`mdl25_is_41v / cap`、`mdl25_is_42v / cap`、`mdl25_is_61v / cap`
+- `S` 预期槽：`star_ebitda_smart_estimate_fy1 / cap`、`star_ebitda_smart_estimate_12m / cap`、
+  `star_ebitda_surprise_prediction_fy1`、`star_rev_smart_estimate_fy1 / cap`、`star_rev_smart_estimate_fy2 / cap`、
+  `star_rev_smart_estimate_12m / cap`
+- `O` 修正动量槽：`mdl26_arm_arm_score_change_30`、`star_arm_score_change_1m`、`mdl26_arm_score_change_60`、
+  `star_arm_pref_earnings_score`、`star_arm_revenue_score`、`star_arm_recommendations_score`
+- 8 骨架（V/S/O 权重）：`M35_45_10` `M30_40_20` `M40_35_15` `M30_30_30` `M45_45` `M35_55` `M50_40` `M25_35_40`，
+  每条恒定 10% PV 反转腿 `rank(-1*ts_delta(close,10)/close)`（经验 128）
+- wrapper：`W0` 原样 / `WS2` `signed_power(OUT,2)` / `WW3` `winsorize(OUT, std=3)`（经验 153/154）
+- `decay:[0]`，`neutralization:[INDUSTRY, SECTOR, SUBINDUSTRY]`
+- `gen_matrix.py --dry-run --max-complexity 20 --max-same-op 10` 展开 **5346 条**（>3000 ✅）
+
+### 35.4 第 1 轮（640 条，QUICK）：平台可提交 54 条，本地质量线 0 条
+
+- 用时 39.5 分钟，吞吐 16.3 条/分钟，剩余额度 **5000 → 4299**（平台响应头）
+- HTTP 请求 3057 次（77 次/分钟）仍超 30/分钟闸门（concurrency 已按用户指令降到 4；未出现 429）
+- **平台可提交（无硬失败）54 条；本地质量线（F≥2.0）0 条**；最高 **S 1.97 / F 1.81**；
+  85 条达到 S≥1.6 且 F≥1.2。
+- ⚠️ 全部候选带平台提示：`Alpha expression includes a reversion component so we may not accept these alphas in the future`
+  （来自 10% PV 反转腿；仅提示，不是硬失败）
+
+**top 10（平台可提交，按 Fitness 排序）**
+
+1. `M25_35_40__OPREF_RS1_VEB_de0_neINDUSTRY` `JjWw67zO` S=1.97 F=1.81 TO=13.8%
+   `rank(0.25*rank(ts_backfill(mdl25_is_41v / cap,10)) + 0.35*rank(ts_backfill(star_rev_smart_estimate_fy1 / cap,10)) + 0.40*rank(ts_backfill(star_arm_pref_earnings_score,10)) + 0.10*rank(-1*ts_delta(close,10)/close))`
+2. `M25_35_40__OPREF_SE1_VNI__WS2_de0_neINDUSTRY` `LLmaWPmn` S=1.97 F=1.77 TO=13.9%
+   `signed_power(rank(0.25*rank(ts_backfill(mdl25_is_42v / cap,10)) + 0.35*rank(ts_backfill(star_ebitda_smart_estimate_fy1 / cap,10)) + 0.40*rank(ts_backfill(star_arm_pref_earnings_score,10)) + 0.10*rank(-1*ts_delta(close,10)/close)), 2)`
+3. `M25_35_40__OPREF_RS2_VNICO__WS2_de0_neINDUSTRY` `78vbWOd8` S=1.94 F=1.73 TO=14.2%
+   `signed_power(rank(0.25*rank(ts_backfill(mdl25_is_61v / cap,10)) + 0.35*rank(ts_backfill(star_rev_smart_estimate_fy2 / cap,10)) + 0.40*rank(ts_backfill(star_arm_pref_earnings_score,10)) + 0.10*rank(-1*ts_delta(close,10)/close)), 2)`
+4. `M25_35_40__OPREF_SE12_VNI__WS2_de0_neINDUSTRY` `YPErRpEw` S=1.93 F=1.71 TO=14.1%
+   `signed_power(rank(0.25*rank(ts_backfill(mdl25_is_42v / cap,10)) + 0.35*rank(ts_backfill(star_ebitda_smart_estimate_12m / cap,10)) + 0.40*rank(ts_backfill(star_arm_pref_earnings_score,10)) + 0.10*rank(-1*ts_delta(close,10)/close)), 2)`
+5. `M25_35_40__OPREF_RS1_VNI_de0_neSECTOR` `RRlQJnrb` S=1.70 F=1.71 TO=12.4%
+   `rank(0.25*rank(ts_backfill(mdl25_is_42v / cap,10)) + 0.35*rank(ts_backfill(star_rev_smart_estimate_fy1 / cap,10)) + 0.40*rank(ts_backfill(star_arm_pref_earnings_score,10)) + 0.10*rank(-1*ts_delta(close,10)/close))`
+6. `M30_30_30__OPREF_RS2_VNICO__WS2_de0_neINDUSTRY` `MPeRO2Ma` S=1.91 F=1.70 TO=14.0%
+   `signed_power(rank(0.30*rank(ts_backfill(mdl25_is_61v / cap,10)) + 0.30*rank(ts_backfill(star_rev_smart_estimate_fy2 / cap,10)) + 0.30*rank(ts_backfill(star_arm_pref_earnings_score,10)) + 0.10*rank(-1*ts_delta(close,10)/close)), 2)`
+7. `M25_35_40__OPREF_RS2_VEB__WS2_de0_neSECTOR` `9qd1qOZ1` S=1.72 F=1.68 TO=12.0%
+   `signed_power(rank(0.25*rank(ts_backfill(mdl25_is_41v / cap,10)) + 0.35*rank(ts_backfill(star_rev_smart_estimate_fy2 / cap,10)) + 0.40*rank(ts_backfill(star_arm_pref_earnings_score,10)) + 0.10*rank(-1*ts_delta(close,10)/close)), 2)`
+8. `M30_30_30__OPREF_RS12_VNI_de0_neINDUSTRY` `e7Vw7NaM` S=1.87 F=1.67 TO=14.0%
+   `rank(0.30*rank(ts_backfill(mdl25_is_42v / cap,10)) + 0.30*rank(ts_backfill(star_rev_smart_estimate_12m / cap,10)) + 0.30*rank(ts_backfill(star_arm_pref_earnings_score,10)) + 0.10*rank(-1*ts_delta(close,10)/close))`
+9. `M30_30_30__OPREF_RS1_VEB__WS2_de0_neSECTOR` `Vkmj1OYw` S=1.69 F=1.65 TO=11.6%
+   `signed_power(rank(0.30*rank(ts_backfill(mdl25_is_41v / cap,10)) + 0.30*rank(ts_backfill(star_rev_smart_estimate_fy1 / cap,10)) + 0.30*rank(ts_backfill(star_arm_pref_earnings_score,10)) + 0.10*rank(-1*ts_delta(close,10)/close)), 2)`
+10. `M25_35_40__OPREF_RS2_VEB__WW3_de0_neSECTOR` `O0MPQdqR` S=1.65 F=1.62 TO=12.2%
+   `winsorize(rank(0.25*rank(ts_backfill(mdl25_is_41v / cap,10)) + 0.35*rank(ts_backfill(star_rev_smart_estimate_fy2 / cap,10)) + 0.40*rank(ts_backfill(star_arm_pref_earnings_score,10)) + 0.10*rank(-1*ts_delta(close,10)/close)), std=3)`
+
+**头部候选（S≥1.6 且 F≥1.2，共 85 条，取 F 前 10：第 1 名 `xA26JRMg` 另一 wrapper 变体）**
+
+- `M25_35_40__OPREF_SE1_VNICO__WW3_de0_neSECTOR` `xA26JRMg` S=1.77 F=1.83 TO=12.4%
+  `winsorize(rank(0.25*rank(ts_backfill(mdl25_is_61v / cap,10)) + 0.35*rank(ts_backfill(star_ebitda_smart_estimate_fy1 / cap,10)) + 0.40*rank(ts_backfill(star_arm_pref_earnings_score,10)) + 0.10*rank(-1*ts_delta(close,10)/close)), std=3)`
+- 其余 9 条即上方平台可提交 top 1/2/3/4/5/6/7/8/9（`JjWw67zO` `LLmaWPmn` `78vbWOd8` `YPErRpEw`
+  `RRlQJnrb` `MPeRO2Ma` `9qd1qOZ1` `e7Vw7NaM` `Vkmj1OYw`），逐条 expression 已原样记录在上表。
+
+**本轮读数结论**
+- 新族可用但天花板低于 §34：最高 F 1.81（§34 是 2.26），差在 Σ 结构里没有 `SIGC/IRATE` 这类真正交腿，
+  且 `OPREF`（0.40 权重）单独撑起头部所有 10 条 → 后续轮次重点看权重分布是否被单一腿主导。
+- 54 条可提交全部是「F < 2.0 质量线」被标 ❌ 而非硬失败；按用户口径（严禁提交）只记录不提交。
+- 静态检查通过后剩余 4299 条，继续排空。
