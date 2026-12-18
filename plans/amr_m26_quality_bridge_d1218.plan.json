@@ -1,0 +1,71 @@
+{
+  "_note": "2026-12-18 排空日：原主力 amr_bridge_m31_m26 的核心字段已进入 ACTIVE 池（静态检查整轮拦截）。本 plan 用当天 recon_legs 侦察通过的 10 条 FREE 腿重建（S>=0.71）：model26 估值 PE1-PE5、分析师营收修正 REV1、ARM 三腿 ARM1-3，加 model31 的 PB1。A* 族=model26 单数据集（9 腿，主题倍率×3），B* 族=model26×model31 跨数据集（10 腿，主题倍率×2）。",
+  "defaults": {
+    "region": "AMR",
+    "universe": "TOP600",
+    "delay": 1,
+    "neutralization": "INDUSTRY",
+    "truncation": 0.08,
+    "nanHandling": "OFF"
+  },
+  "atoms": {
+    "PE1": "-1 * price_to_mean_estimate_ratio_12m_ebitda",
+    "PE2": "-1 * price_to_smartest_estimate_ratio_12m_earnings",
+    "PE3": "-1 * price_to_smartest_estimate_ratio_next_year_earnings",
+    "PE4": "-1 * price_to_smartest_estimate_ratio_next_year_revenue",
+    "PE5": "-1 * price_to_mean_estimate_ratio_next_year_revenue",
+    "REV1": "analyst_revision_revenue_score",
+    "ARM1": "mdl26_arm_score_change_60",
+    "ARM2": "mdl26_sma_arm_score_change_30",
+    "ARM3": "star_arm_score_change_1m",
+    "PB1": "-1 * market_to_book_ratio_prev_quarter"
+  },
+  "slot_pools": {
+    "A_V": ["PE1", "PE2", "PE3", "PE4", "PE5"],
+    "A_R": ["REV1"],
+    "A_A": ["ARM1", "ARM2", "ARM3"],
+    "B_V": ["PE1", "PE2", "PE3", "PE4", "PE5"],
+    "B_R": ["REV1"],
+    "B_A": ["ARM1", "ARM2", "ARM3"],
+    "B_P": ["PB1"]
+  },
+  "skeletons": {
+    "A1_M40_40_10P": "rank(0.40*rank(ts_backfill({A_V},{W})) + 0.40*rank(ts_backfill({A_R},{W})) + 0.10*rank(ts_backfill({A_A},{W})) + 0.10*rank(-1*ts_delta(close,10)/close))",
+    "A2_M50_30_10P": "rank(0.50*rank(ts_backfill({A_V},{W})) + 0.30*rank(ts_backfill({A_R},{W})) + 0.10*rank(ts_backfill({A_A},{W})) + 0.10*rank(-1*ts_delta(close,10)/close))",
+    "A3_M30_50_10P": "rank(0.30*rank(ts_backfill({A_V},{W})) + 0.50*rank(ts_backfill({A_R},{W})) + 0.10*rank(ts_backfill({A_A},{W})) + 0.10*rank(-1*ts_delta(close,10)/close))",
+    "A4_M45_35_20": "rank(0.45*rank(ts_backfill({A_V},{W})) + 0.35*rank(ts_backfill({A_R},{W})) + 0.20*rank(ts_backfill({A_A},{W})))",
+    "B1_M30_35_15_10P": "rank(0.30*rank(ts_backfill({B_V},{W})) + 0.35*rank(ts_backfill({B_R},{W})) + 0.15*rank(ts_backfill({B_A},{W})) + 0.10*rank(ts_backfill({B_P},{W})) + 0.10*rank(-1*ts_delta(close,10)/close))",
+    "B2_M40_25_10_15P": "rank(0.40*rank(ts_backfill({B_V},{W})) + 0.25*rank(ts_backfill({B_R},{W})) + 0.10*rank(ts_backfill({B_A},{W})) + 0.15*rank(ts_backfill({B_P},{W})) + 0.10*rank(-1*ts_delta(close,10)/close))",
+    "B3_M25_25_20_20P": "rank(0.25*rank(ts_backfill({B_V},{W})) + 0.25*rank(ts_backfill({B_R},{W})) + 0.20*rank(ts_backfill({B_A},{W})) + 0.20*rank(ts_backfill({B_P},{W})) + 0.10*rank(-1*ts_delta(close,10)/close))",
+    "B4_M35_35_15_15P": "rank(0.35*rank(ts_backfill({B_V},{W})) + 0.35*rank(ts_backfill({B_R},{W})) + 0.15*rank(ts_backfill({B_A},{W})) + 0.15*rank(ts_backfill({B_P},{W})))"
+  },
+  "families": {
+    "A": ["A1_M40_40_10P", "A2_M50_30_10P", "A3_M30_50_10P", "A4_M45_35_20"],
+    "B": ["B1_M30_35_15_10P", "B2_M40_25_10_15P", "B3_M25_25_20_20P", "B4_M35_35_15_15P"]
+  },
+  "axes": {
+    "W": [10, 20, 60]
+  },
+  "wrappers": {
+    "W0": "{OUT}",
+    "WS2": "signed_power({OUT}, 2)",
+    "WW3": "winsorize({OUT}, std=3)"
+  },
+  "settings_axes": {
+    "decay": [0, 2],
+    "neutralization": ["INDUSTRY", "SECTOR", "SUBINDUSTRY"]
+  },
+  "rationale": {
+    "price_to_mean_estimate_ratio_12m_ebitda": "预期EBITDA的12个月市盈率类估值比率，取负号后表示相对预期盈利越便宜越受青睐",
+    "price_to_smartest_estimate_ratio_12m_earnings": "智能预估盈利的12个月市盈率，取负号后衡量最聪明分析师预期对应的估值折价",
+    "price_to_smartest_estimate_ratio_next_year_earnings": "智能预估次年盈利的市盈率，取负号后衡量前瞻盈利估值吸引力",
+    "price_to_smartest_estimate_ratio_next_year_revenue": "智能预估次年营收的市销率，取负号后衡量成长端相对定价偏差",
+    "price_to_mean_estimate_ratio_next_year_revenue": "一致预期次年营收的市销率，取负号后衡量营收成长被低估程度",
+    "analyst_revision_revenue_score": "分析师营收预期修正评分，上调代表基本面预期改善，是预期动量信号",
+    "mdl26_arm_score_change_60": "ARM分析师修正综合评分60日变化，衡量中期盈利预期修正动量",
+    "mdl26_sma_arm_score_change_30": "ARM平滑修正评分30日变化，衡量分析师预期改善趋势的稳健版本",
+    "star_arm_score_change_1m": "ARM分析师修正综合评分近30日变动，衡量短期修正动量强度",
+    "market_to_book_ratio_prev_quarter": "上季末市净率，取负号后表示净资产相对价格的便宜程度，是跨数据集价值锚",
+    "close": "收盘价，用于构造短期价格反转腿以降低生产池相关性"
+  }
+}
