@@ -1,0 +1,119 @@
+{
+  "_note": "2026-12-20 排空日续用：amr_m26_freemix_d1219 的 PE4 字段 price_to_smartest_estimate_ratio_next_year_revenue 于当日 15:10 进入 ACTIVE 池(215字段)，静态检查会整轮拦截；本 plan 剔除 PE4 并扩两个 wrapper (WS3/WZ120) 补足变体池。其余原子腿均为 d1219 已通过单腿侦察(S>=0.71)且仍与 ACTIVE 池无交集的自由腿。",
+  "defaults": {
+    "region": "AMR",
+    "universe": "TOP600",
+    "delay": 1,
+    "neutralization": "INDUSTRY",
+    "truncation": 0.08,
+    "nanHandling": "OFF"
+  },
+  "atoms": {
+    "PE2": "-1 * price_to_smartest_estimate_ratio_12m_earnings",
+    "PE5": "-1 * price_to_mean_estimate_ratio_next_year_revenue",
+    "OARM30": "mdl26_arm_arm_score_change_30",
+    "OCHG1": "star_arm_score_change_1m",
+    "OCHG60": "mdl26_arm_score_change_60",
+    "SE12": "star_ebitda_smart_estimate_12m / cap",
+    "SP1": "star_ebitda_surprise_prediction_fy1",
+    "RS1": "star_rev_smart_estimate_fy1 / cap",
+    "RS2": "star_rev_smart_estimate_fy2 / cap",
+    "EP12": "star_eps_surprise_prediction_12m",
+    "PS2": "mdl30_12_psprise_pct_fy2_eps",
+    "PB1": "-1 * market_to_book_ratio_prev_quarter"
+  },
+  "slot_pools": {
+    "A_V": [
+      "PE2",
+      "PE5"
+    ],
+    "A_A": [
+      "OARM30",
+      "OCHG1",
+      "OCHG60"
+    ],
+    "B_V": [
+      "PE2",
+      "PE5"
+    ],
+    "B_R": [
+      "SE12",
+      "SP1",
+      "RS1",
+      "RS2",
+      "EP12",
+      "PS2"
+    ],
+    "B_A": [
+      "OARM30",
+      "OCHG1",
+      "OCHG60"
+    ],
+    "B_P": [
+      "PB1"
+    ]
+  },
+  "families": {
+    "A": [
+      "A1_M45_45_10P",
+      "A2_M35_55_10P",
+      "A3_M55_35_10P",
+      "A4_M50_50"
+    ],
+    "B": [
+      "B1_M40_35_15_10P",
+      "B2_M35_35_10_20P",
+      "B3_M30_40_15_15P",
+      "B4_M25_45_20_10P"
+    ]
+  },
+  "skeletons": {
+    "A1_M45_45_10P": "rank(0.45*rank(ts_backfill({A_V},{W})) + 0.45*rank(ts_backfill({A_A},{W})) + 0.10*rank(-1*ts_delta(close,10)/close))",
+    "A2_M35_55_10P": "rank(0.35*rank(ts_backfill({A_V},{W})) + 0.55*rank(ts_backfill({A_A},{W})) + 0.10*rank(-1*ts_delta(close,10)/close))",
+    "A3_M55_35_10P": "rank(0.55*rank(ts_backfill({A_V},{W})) + 0.35*rank(ts_backfill({A_A},{W})) + 0.10*rank(-1*ts_delta(close,10)/close))",
+    "A4_M50_50": "rank(0.50*rank(ts_backfill({A_V},{W})) + 0.50*rank(ts_backfill({A_A},{W})))",
+    "B1_M40_35_15_10P": "rank(0.40*rank(ts_backfill({B_V},{W})) + 0.35*rank(ts_backfill({B_R},{W})) + 0.15*rank(ts_backfill({B_A},{W})) + 0.10*rank(ts_backfill({B_P},{W})))",
+    "B2_M35_35_10_20P": "rank(0.35*rank(ts_backfill({B_V},{W})) + 0.35*rank(ts_backfill({B_R},{W})) + 0.10*rank(ts_backfill({B_A},{W})) + 0.20*rank(ts_backfill({B_P},{W})))",
+    "B3_M30_40_15_15P": "rank(0.30*rank(ts_backfill({B_V},{W})) + 0.40*rank(ts_backfill({B_R},{W})) + 0.15*rank(ts_backfill({B_A},{W})) + 0.15*rank(ts_backfill({B_P},{W})))",
+    "B4_M25_45_20_10P": "rank(0.25*rank(ts_backfill({B_V},{W})) + 0.45*rank(ts_backfill({B_R},{W})) + 0.20*rank(ts_backfill({B_A},{W})) + 0.10*rank(ts_backfill({B_P},{W})) + 0.10*rank(-1*ts_delta(close,10)/close))"
+  },
+  "wrappers": {
+    "W0": "{OUT}",
+    "WS2": "signed_power({OUT}, 2)",
+    "WW3": "winsorize({OUT}, std=3)",
+    "WS3": "signed_power({OUT}, 3)",
+    "WZ120": "ts_zscore({OUT}, 120)"
+  },
+  "axes": {
+    "W": [
+      10,
+      20,
+      60
+    ]
+  },
+  "settings_axes": {
+    "decay": [
+      0,
+      2
+    ],
+    "neutralization": [
+      "INDUSTRY",
+      "SECTOR"
+    ]
+  },
+  "rationale": {
+    "price_to_smartest_estimate_ratio_12m_earnings": "智能预估未来12个月盈利的市盈率，取负号后表示相对最聪明分析师盈利预期越便宜越受青睐",
+    "price_to_mean_estimate_ratio_next_year_revenue": "一致预期次年营收的市销率，取负号后衡量营收成长预期被低估的程度",
+    "mdl26_arm_arm_score_change_30": "ARM分析师修正综合评分近30日的变动，衡量短期分析师预期修正动量强度",
+    "star_arm_score_change_1m": "ARM分析师修正综合评分近30日的变动，衡量分析师预期的边际改善方向",
+    "mdl26_arm_score_change_60": "ARM分析师综合评分近60日的变动幅度，衡量中期分析师修正动量",
+    "star_ebitda_smart_estimate_12m": "未来十二个月EBITDA的StarMine智能估计绝对水平，除以市值衡量滚动前瞻估值水平",
+    "star_ebitda_surprise_prediction_fy1": "当年EBITDA的SmartEstimate相对一致预期的预测惊喜，衡量盈利预期上修动量",
+    "star_rev_smart_estimate_fy1": "当年营业收入智能估计绝对水平，除以市值衡量前瞻市销率估值",
+    "star_rev_smart_estimate_fy2": "次年营业收入智能估计绝对水平，除以市值衡量较长期前瞻市销率估值",
+    "star_eps_surprise_prediction_12m": "未来十二个月每股盈利的预测惊喜幅度，衡量滚动盈利上修动量",
+    "mdl30_12_psprise_pct_fy2_eps": "次年每股盈利智能估计相对一致预期的预测惊喜百分比，衡量中期盈利修正方向",
+    "market_to_book_ratio_prev_quarter": "上季末市净率，取负号后表示净资产相对价格的便宜程度，是跨数据集价值锚",
+    "close": "收盘价，用于构造短期价格反转腿以降低生产池相关性"
+  }
+}
