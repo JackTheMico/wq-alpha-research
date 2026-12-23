@@ -1,0 +1,148 @@
+{
+  "_note": "2026-12-22 补充 plan：主 plan amr_free_d1222 的 8880 条跑完后继续排空；所有原子腿与主 plan 相同（单腿侦察 S>=0.71、与 ACTIVE 池零交集），只换 W / decay / neutralization 轴与 wrapper 形态。",
+  "defaults": {
+    "region": "AMR",
+    "universe": "TOP600",
+    "delay": 1,
+    "neutralization": "INDUSTRY",
+    "truncation": 0.08,
+    "nanHandling": "OFF"
+  },
+  "atoms": {
+    "MS2": "-1 * mdl31_pricesales_prior_qtr",
+    "MS3": "-1 * mdl31_pricesales_prior_y",
+    "PE5": "-1 * price_to_mean_estimate_ratio_next_year_revenue",
+    "OARM30": "mdl26_arm_arm_score_change_30",
+    "OCHG1": "star_arm_score_change_1m",
+    "REV3": "count_analyst_upward_revision_next_year_earnings_14d",
+    "REV4": "count_analyst_upward_revision_year_revenue_7d",
+    "SP1": "star_ebitda_surprise_prediction_fy1",
+    "SP12": "star_ebitda_surprise_prediction_12m",
+    "EBTSP2": "star_ebitda_surprise_prediction_fy2",
+    "EP2": "star_eps_surprise_prediction_fy2",
+    "PS2": "mdl30_12_psprise_pct_fy2_eps",
+    "VEB": "mdl25_is_41v / cap",
+    "VNICO": "mdl25_is_61v / cap"
+  },
+  "slot_pools": {
+    "A_MS": [
+      "MS2",
+      "MS3"
+    ],
+    "A_X": [
+      "MS2"
+    ],
+    "A_Y": [
+      "MS3"
+    ],
+    "B_MS": [
+      "MS2",
+      "MS3"
+    ],
+    "B_M26": [
+      "PE5",
+      "OARM30",
+      "OCHG1",
+      "REV3",
+      "REV4"
+    ],
+    "C_V": [
+      "VEB",
+      "VNICO"
+    ],
+    "C_S": [
+      "SP1",
+      "SP12",
+      "EBTSP2",
+      "EP2",
+      "PS2"
+    ],
+    "C_O": [
+      "OARM30",
+      "OCHG1"
+    ]
+  },
+  "families": {
+    "A": [
+      "A1_SINGLE",
+      "A2_PAIR",
+      "A3_PAIR_REV",
+      "A4_PAIR_RATIO"
+    ],
+    "B": [
+      "B1_M40_60",
+      "B2_M50_50",
+      "B3_M30_70",
+      "B4_M60_40",
+      "B5_M45_45_10P",
+      "B6_M40_50_10P"
+    ],
+    "C": [
+      "C1_M25_40_25_10P",
+      "C2_M30_35_25_10P",
+      "C3_M20_45_25_10P",
+      "C4_M35_45_20",
+      "C5_M30_50_20",
+      "C6_M40_35_15_10P"
+    ]
+  },
+  "skeletons": {
+    "A1_SINGLE": "rank(ts_backfill({A_MS},{W}))",
+    "A2_PAIR": "rank(0.50*rank(ts_backfill({A_X},{W})) + 0.50*rank(ts_backfill({A_Y},{W})))",
+    "A3_PAIR_REV": "rank(0.45*rank(ts_backfill({A_X},{W})) + 0.45*rank(ts_backfill({A_Y},{W})) + 0.10*rank(-1*ts_delta(close,10)/close))",
+    "A4_PAIR_RATIO": "rank(rank(ts_backfill({A_X},{W})) - rank(ts_backfill({A_Y},{W})))",
+    "B1_M40_60": "rank(0.40*rank(ts_backfill({B_MS},{W})) + 0.60*rank(ts_backfill({B_M26},{W})))",
+    "B2_M50_50": "rank(0.50*rank(ts_backfill({B_MS},{W})) + 0.50*rank(ts_backfill({B_M26},{W})))",
+    "B3_M30_70": "rank(0.30*rank(ts_backfill({B_MS},{W})) + 0.70*rank(ts_backfill({B_M26},{W})))",
+    "B4_M60_40": "rank(0.60*rank(ts_backfill({B_MS},{W})) + 0.40*rank(ts_backfill({B_M26},{W})))",
+    "B5_M45_45_10P": "rank(0.45*rank(ts_backfill({B_MS},{W})) + 0.45*rank(ts_backfill({B_M26},{W})) + 0.10*rank(-1*ts_delta(close,10)/close))",
+    "B6_M40_50_10P": "rank(0.40*rank(ts_backfill({B_MS},{W})) + 0.50*rank(ts_backfill({B_M26},{W})) + 0.10*rank(-1*ts_delta(close,10)/close))",
+    "C1_M25_40_25_10P": "rank(0.25*rank(ts_backfill({C_V},{W})) + 0.40*rank(ts_backfill({C_S},{W})) + 0.25*rank(ts_backfill({C_O},{W})) + 0.10*rank(-1*ts_delta(close,10)/close))",
+    "C2_M30_35_25_10P": "rank(0.30*rank(ts_backfill({C_V},{W})) + 0.35*rank(ts_backfill({C_S},{W})) + 0.25*rank(ts_backfill({C_O},{W})) + 0.10*rank(-1*ts_delta(close,10)/close))",
+    "C3_M20_45_25_10P": "rank(0.20*rank(ts_backfill({C_V},{W})) + 0.45*rank(ts_backfill({C_S},{W})) + 0.25*rank(ts_backfill({C_O},{W})) + 0.10*rank(-1*ts_delta(close,10)/close))",
+    "C4_M35_45_20": "rank(0.35*rank(ts_backfill({C_V},{W})) + 0.45*rank(ts_backfill({C_S},{W})) + 0.20*rank(ts_backfill({C_O},{W})))",
+    "C5_M30_50_20": "rank(0.30*rank(ts_backfill({C_V},{W})) + 0.50*rank(ts_backfill({C_S},{W})) + 0.20*rank(ts_backfill({C_O},{W})))",
+    "C6_M40_35_15_10P": "rank(0.40*rank(ts_backfill({C_V},{W})) + 0.35*rank(ts_backfill({C_S},{W})) + 0.15*rank(ts_backfill({C_O},{W})) + 0.10*rank(-1*ts_delta(close,10)/close))"
+  },
+  "wrappers": {
+    "W0": "{OUT}",
+    "WS15": "signed_power({OUT}, 1.5)",
+    "WZ60": "ts_zscore({OUT}, 60)",
+    "WW2": "winsorize({OUT}, std=2)"
+  },
+  "axes": {
+    "W": [
+      5,
+      30,
+      120
+    ]
+  },
+  "settings_axes": {
+    "decay": [
+      1,
+      4
+    ],
+    "neutralization": [
+      "INDUSTRY",
+      "SUBINDUSTRY"
+    ]
+  },
+  "rationale": {
+    "mdl31_pricesales_prior_qtr": "上一季度市销率，取负号后代表营收相对价格的便宜程度；单腿侦察 S=1.03 通过",
+    "mdl31_pricesales_prior_y": "上年同期市销率，跨年口径估值锚，压低财报季节性噪声；单腿侦察 S=1.09 通过",
+    "price_to_mean_estimate_ratio_next_year_revenue": "一致预期次年营收的市销率，取负号后衡量营收成长预期被低估的程度；d1219 单腿侦察通过",
+    "mdl26_arm_arm_score_change_30": "ARM 分析师修正综合评分近30日的变动，衡量短期分析师预期修正动量强度；单腿侦察 S=0.95 通过",
+    "star_arm_score_change_1m": "ARM 分析师修正综合评分近30日的变动，衡量分析师预期的边际改善方向；单腿侦察 S=0.95 通过",
+    "count_analyst_upward_revision_next_year_earnings_14d": "近14日上调次年度盈利预测的分析师家数，盈利修正动量广度；单腿侦察 S=0.89 通过",
+    "count_analyst_upward_revision_year_revenue_7d": "近7日上调本年度营收预测的分析师家数，营收端修正广度；单腿侦察 S=0.86 通过",
+    "star_ebitda_surprise_prediction_fy1": "当年EBITDA的SmartEstimate相对一致预期的预测惊喜，衡量盈利预期上修动量；单腿侦察 S=1.14 通过",
+    "star_ebitda_surprise_prediction_12m": "未来十二个月EBITDA的预测惊喜，衡量滚动盈利预期上修动量；单腿侦察 S=0.93 通过",
+    "star_ebitda_surprise_prediction_fy2": "次年EBITDA的SmartEstimate预测惊喜，衡量中期盈利预期上修动量；单腿侦察 S=0.90 通过",
+    "star_eps_surprise_prediction_fy2": "次年每股盈利的StarMine智能估计相对一致预期的预测惊喜，衡量较长期盈利上修信号；单腿侦察 S=0.76 通过",
+    "mdl30_12_psprise_pct_fy2_eps": "次年每股盈利智能估计相对一致预期的预测惊喜百分比，衡量中期盈利修正方向；单腿侦察 S=0.76 通过",
+    "mdl25_is_41v": "最新季度息税前利润，除以市值为EBIT收益率，衡量企业估值与盈利能力的匹配度；单腿侦察 S=1.17 通过",
+    "mdl25_is_61v": "最新季度持续经营净利润，除以市值为盈利收益率，剔除终止经营干扰；单腿侦察 S=1.11 通过",
+    "cap": "市值，用作估值类原子的分母",
+    "close": "收盘价，用于构造短期价格反转腿以降低生产池相关性"
+  }
+}
