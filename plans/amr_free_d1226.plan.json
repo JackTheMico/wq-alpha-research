@@ -1,0 +1,171 @@
+{
+  "_note": "2026-12-26 排空 plan：原主力 amr_bridge_m31_m26 的 12 条腿全部落入 ACTIVE 池（232 字段），第 1 轮静态检查整批拦截；d1225 第 2 轮亦因历史遗留被占字段失败。本 plan 复用 15 条已验证 free 腿（MS2/MS3/PSLY/PBLY/PEY2E/OECHG/ERQCH/FCFD/M25EPS/SD90/REV3/REV4/RUPFY1/SP12/PS2，与 .active_fields_cache.json 的 ACTIVE 字段零交集，除法分母 cap 由静态检查规则排除），在 d1225 的 17 个骨架之上新增 4 种结构（TSZ 时序标准化和、HUMP 换手抑制、GATE-VAL 条件门控、DEC 线性衰减），settings 换成 decay[0,2] × neut[INDUSTRY,SECTOR] 以生成全新 payload。",
+  "defaults": {
+    "region": "AMR",
+    "universe": "TOP600",
+    "delay": 1,
+    "neutralization": "INDUSTRY",
+    "truncation": 0.08,
+    "nanHandling": "OFF"
+  },
+  "atoms": {
+    "MS2": "-1 * mdl31_pricesales_prior_qtr",
+    "MS3": "-1 * mdl31_pricesales_prior_y",
+    "PSLY": "-1 * mdl31_a1_pricesales_last_y",
+    "PBLY": "-1 * mdl31_pb_last_y",
+    "PEY2E": "-1 * price_to_mean_estimate_ratio_year2_ebitda",
+    "OECHG": "mdl31_a1_oe_chg_1_qtr",
+    "ERQCH": "mdl31_a1_erq_re_rk_chg_1_qtr",
+    "FCFD": "mdl31_a1_dty_mm_fcf / cap",
+    "M25EPS": "mdl25_05v",
+    "SD90": "score_delta_90d",
+    "REV3": "count_analyst_upward_revision_next_year_earnings_14d",
+    "REV4": "count_analyst_upward_revision_year_revenue_7d",
+    "RUPFY1": "count_analysts_raise_next_year_ebitda_30d",
+    "SP12": "star_ebitda_surprise_prediction_12m",
+    "PS2": "mdl30_12_psprise_pct_fy2_eps"
+  },
+  "slot_pools": {
+    "VAL": [
+      "MS2",
+      "MS3",
+      "PSLY",
+      "PBLY",
+      "PEY2E"
+    ],
+    "VAL_A": [
+      "MS2",
+      "PSLY",
+      "PBLY"
+    ],
+    "QLT": [
+      "OECHG",
+      "ERQCH",
+      "FCFD",
+      "M25EPS",
+      "SD90"
+    ],
+    "QLT_A": [
+      "OECHG",
+      "ERQCH",
+      "SD90"
+    ],
+    "REV": [
+      "REV3",
+      "REV4",
+      "RUPFY1"
+    ],
+    "SUR": [
+      "SP12",
+      "PS2"
+    ]
+  },
+  "skeletons": {
+    "A_RES_val": "rank(ts_backfill({VAL_A},{W}) - (0.5*rank(ts_backfill({QLT_A},{W})) + 0.5*rank(ts_backfill({SUR},{W}))))",
+    "A_RES_qlt": "rank(ts_backfill({QLT_A},{W}) - (0.5*rank(ts_backfill({VAL_A},{W})) + 0.5*rank(ts_backfill({REV},{W}))))",
+    "B_TSDR_val": "rank((ts_backfill({VAL},{W}) - ts_mean(ts_backfill({VAL},{W}),120)) / (ts_std_dev(ts_backfill({VAL},{W}),120) + 0.001))",
+    "B_TSDR_qlt": "rank((ts_backfill({QLT},{W}) - ts_mean(ts_backfill({QLT},{W}),120)) / (ts_std_dev(ts_backfill({QLT},{W}),120) + 0.001))",
+    "C_GATE_val": "trade_when(ts_delta(volume,{Wg}) > 0, rank(ts_backfill({VAL},{W})), -1)",
+    "C_GATE_sur": "trade_when(ts_rank(volume,20) > 0.6, rank(ts_backfill({SUR},{W})), -1)",
+    "D_SPRD_valqlt": "rank(ts_backfill({VAL},{W})) - rank(ts_backfill({QLT},{W}))",
+    "D_SPRD_surval": "rank(ts_backfill({SUR},{W})) - rank(ts_backfill({VAL},{W}))",
+    "E_SHAPE_recency": "-1 * ts_arg_max(ts_backfill({VAL},{W}),{W}) + -1 * ts_arg_max(ts_backfill({SUR},{W}),{W})",
+    "F_BUCK_qlt": "group_rank(ts_backfill({QLT},{W}), bucket(rank(cap), range=\"0.1,1,0.1\"))",
+    "G_ACC_rev": "rank(ts_mean(ts_backfill({REV},{W}),10) - ts_mean(ts_backfill({REV},{W}),120))",
+    "G_ACC_val": "rank(ts_delta(ts_delta(ts_backfill({VAL},{W}),20),20))",
+    "H_XINT_val": "rank(ts_backfill({VAL},{W})) * rank(ts_std_dev(returns,60))",
+    "K_VALID_val": "ts_corr(rank(ts_delta(ts_backfill({VAL},{W}),{W})), returns, 60)",
+    "L_MIX_core": "rank(0.30*rank(ts_backfill({VAL},{W})) + 0.35*rank(ts_backfill({SUR},{W})) + 0.25*rank(ts_backfill({QLT},{W})) + 0.10*rank(-1*ts_delta(close,10)/close))",
+    "M_REV_MOM": "rank(0.40*rank(ts_backfill({REV},{W})) + 0.30*rank(ts_backfill({QLT},{W})) + 0.30*rank(ts_backfill({VAL},{W})))",
+    "N_SUR_VAL": "rank(0.45*rank(ts_backfill({SUR},{W})) + 0.35*rank(ts_backfill({VAL},{W})) + 0.20*rank(ts_backfill({QLT},{W})))",
+    "Q_TSZ_sum": "rank(ts_zscore(ts_backfill({SUR},{W}), 60) + ts_zscore(ts_backfill({VAL},{W}), 60))",
+    "R_HUMP_core": "hump(rank(0.35*rank(ts_backfill({VAL},{W})) + 0.30*rank(ts_backfill({QLT},{W})) + 0.25*rank(ts_backfill({REV},{W})) + 0.10*rank(-1*ts_delta(close,10)/close)), hump=0.01)",
+    "S_GATE_valq": "trade_when(rank(ts_backfill({VAL},{W})) > 0.5, rank(0.5*rank(ts_backfill({QLT},{W})) + 0.5*rank(ts_backfill({SUR},{W}))), -1)",
+    "T_DEC_rev": "rank(ts_decay_linear(ts_backfill({REV},{W}), 5))"
+  },
+  "families": {
+    "orthogonalize": [
+      "A_RES_val",
+      "A_RES_qlt",
+      "D_SPRD_valqlt",
+      "D_SPRD_surval",
+      "Q_TSZ_sum"
+    ],
+    "dynamics": [
+      "B_TSDR_val",
+      "B_TSDR_qlt",
+      "G_ACC_val",
+      "G_ACC_rev"
+    ],
+    "gating": [
+      "C_GATE_val",
+      "C_GATE_sur",
+      "S_GATE_valq"
+    ],
+    "shape": [
+      "E_SHAPE_recency",
+      "K_VALID_val"
+    ],
+    "geometry": [
+      "F_BUCK_qlt",
+      "H_XINT_val"
+    ],
+    "mix": [
+      "L_MIX_core",
+      "M_REV_MOM",
+      "N_SUR_VAL"
+    ],
+    "tradeoff": [
+      "R_HUMP_core",
+      "T_DEC_rev"
+    ]
+  },
+  "wrappers": {
+    "W0": "{OUT}",
+    "WS15": "signed_power(rank({OUT}), 1.5)",
+    "WZ60": "ts_zscore({OUT}, 60)",
+    "WW2": "winsorize(rank({OUT}), std=2)"
+  },
+  "axes": {
+    "W": [
+      5,
+      30,
+      120
+    ],
+    "Wg": [
+      5,
+      10
+    ]
+  },
+  "settings_axes": {
+    "decay": [
+      0,
+      2
+    ],
+    "neutralization": [
+      "INDUSTRY",
+      "SECTOR"
+    ]
+  },
+  "rationale": {
+    "mdl31_pricesales_prior_qtr": "上一季度市销率，取负后 rank 表示营收相对价格的便宜程度；单腿侦察 S=0.80 通过",
+    "mdl31_pricesales_prior_y": "上年同期市销率，跨年口径的估值锚，取负后 rank 衡量估值便宜度；单腿侦察 S=0.82 通过",
+    "mdl31_a1_pricesales_last_y": "上年末市销率，取负号后代表营收相对市值的低估程度；单腿侦察 S=1.18 通过",
+    "mdl31_pb_last_y": "上年末市净率，取负号后代表净资产相对市价的便宜程度；单腿侦察 S=0.79 通过",
+    "price_to_mean_estimate_ratio_year2_ebitda": "股价相对分析师下一年度 EBITDA 一致预期均值的比率，取负号后衡量盈利预期维度的估值高低；单腿侦察 S=0.96 通过",
+    "mdl31_a1_oe_chg_1_qtr": "盈利质量模型中运营效率分项百分位的一季度变化，衡量经营效率改善幅度；单腿侦察 S=0.90 通过",
+    "mdl31_a1_erq_re_rk_chg_1_qtr": "盈利质量区域排名的一季度变化，衡量公司盈利质量相对同业的改善速度；单腿侦察 S=0.79 通过",
+    "mdl31_a1_dty_mm_fcf": "年初至今自由现金流，除以市值得到自由现金流收益率，衡量现金创造能力相对价格的高低；单腿侦察 S=0.75 通过",
+    "cap": "市值，用作现金流类绝对金额字段的标准化分母以及分桶维度",
+    "mdl25_05v": "持续经营稀释每股收益的一季度变化百分比，衡量盈利改善动量；单腿侦察 S=0.78 通过",
+    "score_delta_90d": "StarMine ARM 综合评分近 90 日变化，衡量分析师观点上修动量；单腿侦察 S=0.71 通过",
+    "count_analyst_upward_revision_next_year_earnings_14d": "近14日上调次年度盈利预测的分析师家数，盈利预期上修广度；已验证 free 腿",
+    "count_analyst_upward_revision_year_revenue_7d": "近7日上调本年度营收预测的分析师家数，营收端预期修正广度；已验证 free 腿",
+    "count_analysts_raise_next_year_ebitda_30d": "近30日上调下一年度 EBITDA 预测的分析师家数，中期盈利预期上修广度；单腿侦察 S=0.72 通过",
+    "star_ebitda_surprise_prediction_12m": "未来十二个月EBITDA的预测惊喜，衡量滚动盈利预期上修动量；已验证 free 腿",
+    "mdl30_12_psprise_pct_fy2_eps": "次年每股盈利智能估计相对一致预期的预测惊喜百分比，衡量中期盈利修正方向；已验证 free 腿",
+    "close": "收盘价，用于构造短期价量反转腿以降低生产池相关性",
+    "volume": "成交量，用于构造放量换仓门控以改变持仓时点、降低日收益相关性",
+    "returns": "日收益率，用于波动交互与时序相关性方言"
+  }
+}
