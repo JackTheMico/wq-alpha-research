@@ -1,0 +1,63 @@
+{
+  "_note": "2026-12-28 续跑 plan（d1228 第 4 轮被 ACTIVE 池膨胀拦下的应急版）。00:58 EST 另一会话提交 pwG6XG8x（mdl31_a1_pricesales_last_y / count_analysts_raise_next_year_ebitda_30d / mdl25_05v）使 ACTIVE 池 237→240 字段，d1228 的 PSLY/RUPFY1 两条腿当场失效。本 plan 只用剩余 7 条干净腿（model31: MS2/MS3/PBLY/FCFD；model26: REV3/REV4/SD90），删去依赖 {PS} 槽的 3 个骨架，新增 2 个 wrapper（ts_zscore / winsorize）补足变体池。",
+  "defaults": {
+    "region": "AMR",
+    "universe": "TOP600",
+    "delay": 1,
+    "neutralization": "INDUSTRY",
+    "truncation": 0.08,
+    "nanHandling": "OFF"
+  },
+  "atoms": {
+    "MS2": "-1 * mdl31_pricesales_prior_qtr",
+    "MS3": "-1 * mdl31_pricesales_prior_y",
+    "PBLY": "-1 * mdl31_pb_last_y",
+    "FCFD": "mdl31_a1_dty_mm_fcf / cap",
+    "REV3": "count_analyst_upward_revision_next_year_earnings_14d",
+    "REV4": "count_analyst_upward_revision_year_revenue_7d",
+    "SD90": "score_delta_90d"
+  },
+  "slot_pools": {
+    "MS": ["MS2", "MS3"],
+    "CF": ["FCFD"],
+    "PB": ["PBLY"],
+    "REV": ["REV3", "REV4", "SD90"]
+  },
+  "skeletons": {
+    "A40_30_30": "rank(0.40*rank(ts_backfill({MS},{W})) + 0.30*rank(ts_backfill({CF},{W})) + 0.30*rank(ts_backfill({PB},{W})))",
+    "A35_35_30": "rank(0.35*rank(ts_backfill({MS},{W})) + 0.35*rank(ts_backfill({CF},{W})) + 0.30*rank(ts_backfill({PB},{W})))",
+    "A45_25_30": "rank(0.45*rank(ts_backfill({MS},{W})) + 0.25*rank(ts_backfill({CF},{W})) + 0.30*rank(ts_backfill({PB},{W})))",
+    "B35_30_20_15REV": "rank(0.35*rank(ts_backfill({MS},{W})) + 0.30*rank(ts_backfill({CF},{W})) + 0.20*rank(ts_backfill({PB},{W})) + 0.15*rank(ts_backfill({REV},{W})))",
+    "B30_25_25_20REV": "rank(0.30*rank(ts_backfill({MS},{W})) + 0.25*rank(ts_backfill({CF},{W})) + 0.25*rank(ts_backfill({PB},{W})) + 0.20*rank(ts_backfill({REV},{W})))",
+    "B25_25_20_30REV": "rank(0.25*rank(ts_backfill({MS},{W})) + 0.25*rank(ts_backfill({CF},{W})) + 0.20*rank(ts_backfill({PB},{W})) + 0.30*rank(ts_backfill({REV},{W})))",
+    "B40_30_30REV": "rank(0.40*rank(ts_backfill({MS},{W})) + 0.30*rank(ts_backfill({CF},{W})) + 0.30*rank(ts_backfill({REV},{W})))",
+    "B60BLOCK": "rank(0.60*rank(0.5*rank(ts_backfill({MS},{W})) + 0.5*rank(ts_backfill({CF},{W}))) + 0.40*rank(0.5*rank(ts_backfill({PB},{W})) + 0.5*rank(ts_backfill({REV},{W}))))"
+  },
+  "families": {
+    "A_m31": ["A40_30_30", "A35_35_30", "A45_25_30"],
+    "B_m31_m26": ["B35_30_20_15REV", "B30_25_25_20REV", "B25_25_20_30REV", "B40_30_30REV", "B60BLOCK"]
+  },
+  "wrappers": {
+    "W0": "{OUT}",
+    "WS15": "signed_power(rank({OUT}), 1.5)",
+    "WZ60": "ts_zscore({OUT}, 60)",
+    "WW2": "winsorize(rank({OUT}), std=2)"
+  },
+  "axes": {
+    "W": [5, 10, 20, 30, 60, 120]
+  },
+  "settings_axes": {
+    "decay": [0, 2, 4],
+    "neutralization": ["INDUSTRY", "SECTOR"]
+  },
+  "rationale": {
+    "mdl31_pricesales_prior_qtr": "上一季度市销率，取负号后表示营收相对价格的便宜程度；model31 盈余质量模型估值口径，单腿侦察 S1.03",
+    "mdl31_pricesales_prior_y": "上年同期市销率，跨年口径的估值锚，压低财报季节性；单腿侦察 S1.09",
+    "mdl31_pb_last_y": "上年末市净率，取负号后表示净资产相对价格的便宜程度；单腿侦察 S0.79",
+    "mdl31_a1_dty_mm_fcf": "model31 自由现金流（按市值标准化），衡量单位市值创造的现金流；单腿侦察 S0.75",
+    "cap": "公司总市值，用于把现金流水平标准化为收益率口径",
+    "count_analyst_upward_revision_next_year_earnings_14d": "过去 14 天分析师上调下年度盈利预测的人数，衡量预期修正的方向与广度；model26 修正族，单腿侦察 S0.89",
+    "count_analyst_upward_revision_year_revenue_7d": "过去 7 天分析师上调本年度营收预测的人数，衡量营收端预期修正强度；model26 修正族，单腿侦察 S0.86",
+    "score_delta_90d": "综合评分 90 日变化量，刻画分析师预期或模型评分的季度漂移，稳健趋势项；单腿侦察 S0.71"
+  }
+}
