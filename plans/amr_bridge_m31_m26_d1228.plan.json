@@ -1,0 +1,69 @@
+{
+  "_note": "2026-12-28 排空 plan：主力 amr_bridge_m31_m26 被 ACTIVE 池污染（12-27 新 ACTIVE 1YKmRz6m 等带入 mdl31_a1_oe_chg_1_qtr 等字段后，7/12 原子腿落入 237 字段 ACTIVE 池，首轮 640 条静态检查整批被拦）。本 plan 沿用原 11 骨架（A* 族 = model31 单数据集三腿，B* 族 = model31×model26 跨数据集），全部换成本日核对过的干净腿：MS2/MS3 1.03/1.09、PSLY 1.18、PBLY 0.79、FCFD 0.75（以上 recon_d1224/recon_1225 已 PASS）、REV3 0.89、REV4 0.86（recon_1228 复核）、RUPFY1 0.72、SD90 0.71。BP1 侦察 0.35 未过线，已剔除。",
+  "defaults": {
+    "region": "AMR",
+    "universe": "TOP600",
+    "delay": 1,
+    "neutralization": "INDUSTRY",
+    "truncation": 0.08,
+    "nanHandling": "OFF"
+  },
+  "atoms": {
+    "MS2": "-1 * mdl31_pricesales_prior_qtr",
+    "MS3": "-1 * mdl31_pricesales_prior_y",
+    "PSLY": "-1 * mdl31_a1_pricesales_last_y",
+    "PBLY": "-1 * mdl31_pb_last_y",
+    "FCFD": "mdl31_a1_dty_mm_fcf / cap",
+    "REV3": "count_analyst_upward_revision_next_year_earnings_14d",
+    "REV4": "count_analyst_upward_revision_year_revenue_7d",
+    "RUPFY1": "count_analysts_raise_next_year_ebitda_30d",
+    "SD90": "score_delta_90d"
+  },
+  "slot_pools": {
+    "MS": ["MS2", "MS3"],
+    "CF": ["FCFD"],
+    "PB": ["PBLY"],
+    "PS": ["PSLY"],
+    "REV": ["REV3", "REV4", "RUPFY1", "SD90"]
+  },
+  "skeletons": {
+    "A40_30_30": "rank(0.40*rank(ts_backfill({MS},{W})) + 0.30*rank(ts_backfill({CF},{W})) + 0.30*rank(ts_backfill({PB},{W})))",
+    "A35_35_30": "rank(0.35*rank(ts_backfill({MS},{W})) + 0.35*rank(ts_backfill({CF},{W})) + 0.30*rank(ts_backfill({PB},{W})))",
+    "A45_25_30": "rank(0.45*rank(ts_backfill({MS},{W})) + 0.25*rank(ts_backfill({CF},{W})) + 0.30*rank(ts_backfill({PB},{W})))",
+    "A35_30_20_15PS": "rank(0.35*rank(ts_backfill({MS},{W})) + 0.30*rank(ts_backfill({CF},{W})) + 0.20*rank(ts_backfill({PB},{W})) + 0.15*rank(ts_backfill({PS},{W})))",
+    "A30_30_25_15PS": "rank(0.30*rank(ts_backfill({MS},{W})) + 0.30*rank(ts_backfill({CF},{W})) + 0.25*rank(ts_backfill({PB},{W})) + 0.15*rank(ts_backfill({PS},{W})))",
+    "B35_30_20_15REV": "rank(0.35*rank(ts_backfill({MS},{W})) + 0.30*rank(ts_backfill({CF},{W})) + 0.20*rank(ts_backfill({PB},{W})) + 0.15*rank(ts_backfill({REV},{W})))",
+    "B30_25_25_20REV": "rank(0.30*rank(ts_backfill({MS},{W})) + 0.25*rank(ts_backfill({CF},{W})) + 0.25*rank(ts_backfill({PB},{W})) + 0.20*rank(ts_backfill({REV},{W})))",
+    "B25_25_20_30REV": "rank(0.25*rank(ts_backfill({MS},{W})) + 0.25*rank(ts_backfill({CF},{W})) + 0.20*rank(ts_backfill({PB},{W})) + 0.30*rank(ts_backfill({REV},{W})))",
+    "B30_25_20_15PS_10REV": "rank(0.30*rank(ts_backfill({MS},{W})) + 0.25*rank(ts_backfill({CF},{W})) + 0.20*rank(ts_backfill({PB},{W})) + 0.15*rank(ts_backfill({PS},{W})) + 0.10*rank(ts_backfill({REV},{W})))",
+    "B40_30_30REV": "rank(0.40*rank(ts_backfill({MS},{W})) + 0.30*rank(ts_backfill({CF},{W})) + 0.30*rank(ts_backfill({REV},{W})))",
+    "B60BLOCK": "rank(0.60*rank(0.5*rank(ts_backfill({MS},{W})) + 0.5*rank(ts_backfill({CF},{W}))) + 0.40*rank(0.5*rank(ts_backfill({PB},{W})) + 0.5*rank(ts_backfill({REV},{W}))))"
+  },
+  "families": {
+    "A_m31": ["A40_30_30", "A35_35_30", "A45_25_30", "A35_30_20_15PS", "A30_30_25_15PS"],
+    "B_m31_m26": ["B35_30_20_15REV", "B30_25_25_20REV", "B25_25_20_30REV", "B30_25_20_15PS_10REV", "B40_30_30REV", "B60BLOCK"]
+  },
+  "wrappers": {
+    "W0": "{OUT}",
+    "WS15": "signed_power(rank({OUT}), 1.5)"
+  },
+  "axes": {
+    "W": [5, 10, 20, 30, 60, 120]
+  },
+  "settings_axes": {
+    "decay": [0, 2, 4],
+    "neutralization": ["INDUSTRY", "SECTOR"]
+  },
+  "rationale": {
+    "mdl31_pricesales_prior_qtr": "上一季度市销率，取负号后 rank 表示营收相对价格越便宜越高；model31 盈余质量模型估值口径，单腿侦察 S1.03",
+    "mdl31_pricesales_prior_y": "上年同期市销率，跨年口径的估值锚，压低财报季节性；单腿侦察 S1.09",
+    "mdl31_a1_pricesales_last_y": "上年末市销率（model31 a1 口径），与上季口径互补的年度估值锚；单腿侦察 S1.18",
+    "mdl31_pb_last_y": "上年末市净率，取负号后表示净资产相对价格的便宜程度；单腿侦察 S0.79",
+    "mdl31_a1_dty_mm_fcf": "model31 自由现金流（按市值标准化），衡量单位市值创造的现金流；单腿侦察 S0.75",
+    "cap": "公司总市值，用于把现金流水平标准化为收益率口径",
+    "count_analyst_upward_revision_next_year_earnings_14d": "过去 14 天分析师上调下年度盈利预测的人数，衡量预期修正的方向与广度；model26 修正族，单腿侦察 S0.89",
+    "count_analyst_upward_revision_year_revenue_7d": "过去 7 天分析师上调本年度营收预测的人数，衡量营收端预期修正强度；model26 修正族，单腿侦察 S0.86",
+    "count_analysts_raise_next_year_ebitda_30d": "过去 30 天上调下年度 EBITDA 预测的分析师人数，衡量盈利预期上修广度；model26 修正族，单腿侦察 S0.72",
+    "score_delta_90d": "综合评分 90 日变化量，刻画分析师预期或模型评分的季度漂移，稳健趋势项；单腿侦察 S0.71"
+  }
+}
