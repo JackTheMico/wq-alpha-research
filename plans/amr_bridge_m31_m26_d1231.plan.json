@@ -1,0 +1,68 @@
+{
+  "_note": "2026-12-31 续跑 plan：原主力 amr_bridge_m31_m26 的 12 条原子腿已有 10 条被 ACTIVE 池（244 fields）拦下（静态检查整批 rc=1）；仅剩 MS2/BP1 两条自由。d1230 尚有 1856 条未跑变体，本轮先用它收尾，再用本 plan 填剩余额度。本 plan 原子腿全部来自 2026-12-31 单腿侦察：候选池 references/fields_amr_top600_delay1.json（12853 字段）− .active_fields_cache.json（244）− 历史 plans/recon 用过的 291 字段 的集合差，取 23 条从未侦察过的自由字段跑 QUICK 单腿（138 条），仅保留 S>=0.71 的 5 条：model31 的 CF1D(1.07)/PSALC(0.93)/ERQ(0.73)，model26 的 FWPE(1.06)/AVREVQ(0.82)；加上 d1230 已验证且仍在自由池的 7 条（MSLY/PBPQ/CURY2/AVCT14/CRU7/AV12E30/CRU90），取其中 4 条拼成 9 条原子腿。保留 A*(model31 单数据集)/B*(model31×model26 跨数据集) 双族结构，A 族 6 骨架 / B 族 3 骨架，W[5..120] × decay{0,2,4} × neut{IND,SECTOR} × 4 wrapper。",
+  "defaults": {
+    "region": "AMR",
+    "universe": "TOP600",
+    "delay": 1,
+    "neutralization": "INDUSTRY",
+    "truncation": 0.08,
+    "nanHandling": "OFF"
+  },
+  "atoms": {
+    "MSLY": "-1 * market_to_sales_ratio_last_year",
+    "PBPQ": "-1 * mdl31_pb_prior_qtr",
+    "PSALC": "-1 * mdl31_pricesales_current",
+    "CF1D": "mdl31_cf_chg_1_day",
+    "ERQ": "mdl31_erq_re_rk_chg_1_day",
+    "FWPE": "-1 * forward_pe_ratio_smartest_12m",
+    "AVREVQ": "avg_pct_change_estimate_quarter_revenue_7d",
+    "CURY2": "count_analysts_raise_year2_revenue_14d",
+    "AVCT14": "avg_pct_change_earnings_est_qtr_14d"
+  },
+  "slot_pools": {
+    "V": ["MSLY", "PSALC", "PBPQ"],
+    "VV": ["MSLY", "PSALC"],
+    "P": ["PBPQ"],
+    "Q": ["CF1D", "ERQ"],
+    "R": ["FWPE", "AVREVQ", "CURY2", "AVCT14"]
+  },
+  "skeletons": {
+    "A1_60_40": "rank(0.60*rank(ts_backfill({V},{W})) + 0.40*rank(ts_backfill({Q},{W})))",
+    "A2_50_50": "rank(0.50*rank(ts_backfill({V},{W})) + 0.50*rank(ts_backfill({Q},{W})))",
+    "A3_70_30": "rank(0.70*rank(ts_backfill({V},{W})) + 0.30*rank(ts_backfill({Q},{W})))",
+    "A4_45_30_25": "rank(0.45*rank(ts_backfill({VV},{W})) + 0.30*rank(ts_backfill({P},{W})) + 0.25*rank(ts_backfill({Q},{W})))",
+    "A5_40_35_25": "rank(0.40*rank(ts_backfill({VV},{W})) + 0.35*rank(ts_backfill({P},{W})) + 0.25*rank(ts_backfill({Q},{W})))",
+    "A6_35_35_30": "rank(0.35*rank(ts_backfill({VV},{W})) + 0.35*rank(ts_backfill({P},{W})) + 0.30*rank(ts_backfill({Q},{W})))",
+    "B1_50_50": "rank(0.50*rank(ts_backfill({V},{W})) + 0.50*rank(ts_backfill({R},{W})))",
+    "B2_40_30_30": "rank(0.40*rank(ts_backfill({VV},{W})) + 0.30*rank(ts_backfill({P},{W})) + 0.30*rank(ts_backfill({R},{W})))",
+    "B3_35_30_35": "rank(0.35*rank(ts_backfill({VV},{W})) + 0.30*rank(ts_backfill({P},{W})) + 0.35*rank(ts_backfill({R},{W})))"
+  },
+  "families": {
+    "A_m31": ["A1_60_40", "A2_50_50", "A3_70_30", "A4_45_30_25", "A5_40_35_25", "A6_35_35_30"],
+    "B_m31_m26": ["B1_50_50", "B2_40_30_30", "B3_35_30_35"]
+  },
+  "wrappers": {
+    "W0": "{OUT}",
+    "WS15": "signed_power(rank({OUT}), 1.5)",
+    "WW2": "winsorize(rank({OUT}), std=2)",
+    "WZ60": "ts_zscore({OUT}, 60)"
+  },
+  "axes": {
+    "W": [5, 10, 20, 30, 60, 120]
+  },
+  "settings_axes": {
+    "decay": [0, 2, 4],
+    "neutralization": ["INDUSTRY", "SECTOR"]
+  },
+  "rationale": {
+    "market_to_sales_ratio_last_year": "上年市销率，取负号表示营收相对价格的便宜程度；model31 估值口径，单腿侦察 S1.18/F0.85/TO1.7%（12-30 recon PASS）",
+    "mdl31_pb_prior_qtr": "上季度市净率，取负号表示净资产相对价格的便宜程度；model31 估值锚，单腿侦察 S0.71/F0.44/TO1.8%（12-30 recon PASS）",
+    "mdl31_pricesales_current": "当期市销率，取负号表示营收相对价格的便宜程度；比上季口径更新一期，单腿侦察 S0.93/F0.67/TO4.3%（12-31 recon PASS）",
+    "mdl31_cf_chg_1_day": "单日现金流因子变动，衡量现金流质量改善的短期幅度；单腿侦察 S1.07/F0.66/TO10.9%（12-31 recon PASS）",
+    "mdl31_erq_re_rk_chg_1_day": "盈利质量区域排名的单日变化，衡量盈利质量相对同业的改善速度；单腿侦察 S0.73/F0.34/TO13.2%（12-31 recon PASS）",
+    "forward_pe_ratio_smartest_12m": "未来 12 个月最聪明分析师口径的预期市盈率，取负号表示预期盈利相对价格的便宜程度；model26 估值口径，单腿侦察 S1.06/F0.80/TO5.6%（12-31 recon PASS）",
+    "avg_pct_change_estimate_quarter_revenue_7d": "近 7 日当季营收一致预期的平均百分比变动，衡量营收端修正的强度；model26 修正族，单腿侦察 S0.82/F0.48/TO6.1%（12-31 recon PASS）",
+    "count_analysts_raise_year2_revenue_14d": "过去 14 天上调次年营收预测的分析师人数，衡量预期修正的广度；model26 修正族，单腿侦察 S0.99/F0.47（12-30 recon PASS）",
+    "avg_pct_change_earnings_est_qtr_14d": "过去 14 天当季盈利一致预期的平均百分比变化，衡量盈利修正方向与强度；model26 修正族，单腿侦察 S0.85/F0.51（12-30 recon PASS）"
+  }
+}
